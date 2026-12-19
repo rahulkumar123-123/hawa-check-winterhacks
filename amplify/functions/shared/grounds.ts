@@ -1,9 +1,9 @@
 import type { Ground } from './score';
 
-// Practice grounds for the demo campus (DU North Campus, Delhi).
-// Coordinates are provisional until confirmed against OpenAQ station distances.
+// Grounds a DU North Campus team can practise on. Coordinates are the
+// cricket pitches as mapped in OpenStreetMap.
 export const GROUNDS: Ground[] = [
-  { id: 'stephens', name: "St. Stephen's ground", lat: 28.6851, lon: 77.2149 },
-  { id: 'polo', name: 'Polo Ground', lat: 28.6905, lon: 77.2085 },
-  { id: 'kmc', name: 'Kirori Mal ground', lat: 28.6862, lon: 77.2085 },
+  { id: 'university', name: 'University ground, North Campus', lat: 28.69387, lon: 77.21122 },
+  { id: 'roshanara', name: 'Roshanara Club ground', lat: 28.67479, lon: 77.19552 },
+  { id: 'kotla', name: 'Arun Jaitley Stadium nets (Kotla)', lat: 28.63769, lon: 77.24303 },
 ];

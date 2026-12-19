@@ -16,6 +16,7 @@ const OPENAQ = 'https://api.openaq.org/v3';
 const PM25_PARAMETER_ID = 2;
 const RADIUS_M = 25_000;
 const MAX_STATIONS = 25;
+const DEAD_AFTER_MS = 2 * 86_400_000; // skip locations silent for 2+ days
 
 interface OpenAQLocation {
   id: number;
@@ -57,6 +58,9 @@ export async function nearbyStations(
     for (const loc of results) {
       const sensor = loc.sensors.find((s) => s.parameter.id === PM25_PARAMETER_ID);
       if (!sensor) continue;
+      // OpenAQ keeps retired duplicates (e.g. 2018-era CPCB ids); they would only waste requests.
+      const last = loc.datetimeLast?.utc ? Date.parse(loc.datetimeLast.utc) : 0;
+      if (Date.now() - last > DEAD_AFTER_MS) continue;
       const dist = haversineKm(g.lat, g.lon, loc.coordinates.latitude, loc.coordinates.longitude);
       const prev = seen.get(loc.id);
       if (prev) {
