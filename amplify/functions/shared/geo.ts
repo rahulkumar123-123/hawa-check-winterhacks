@@ -15,12 +15,7 @@ export interface Complex {
 
 export const COMPLEXES = complexesData as Complex[];
 
-export const INDIA_BBOX = { south: 6, north: 37.5, west: 68, east: 97.5 };
-
-export function inIndia(lat: number, lon: number): boolean {
-  const b = INDIA_BBOX;
-  return lat >= b.south && lat <= b.north && lon >= b.west && lon <= b.east;
-}
+export { INDIA_BBOX, inIndia } from './india';
 
 // CAMS global runs at ~0.4°, so a 0.5° cell is about one forecast pixel.
 const CELL_DEG = 0.5;

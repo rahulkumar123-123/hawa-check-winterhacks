@@ -50,8 +50,8 @@ export function subIndex(pm25: number): number {
 }
 
 /**
- * Practice advice for a 2-3 hour session. Poor is Caution rather than fine:
- * a long practice is the "prolonged or heavy exertion" health guidance warns about.
+ * Advice for a 2-3 hour outdoor session. Poor is Caution rather than fine:
+ * a long session is the "prolonged or heavy exertion" health guidance warns about.
  */
 export function action(pm25: number): Action {
   const c = category(pm25);
@@ -61,7 +61,7 @@ export function action(pm25: number): Action {
 }
 
 export const ACTION_ADVICE: Record<Action, string> = {
-  Go: 'Full session is fine',
-  Caution: 'Keep it to ~90 min, cut sprint and bowling volume',
-  Indoors: 'Move to nets indoors or skip',
+  Go: 'A full session outdoors is fine',
+  Caution: 'Keep it to ~90 min and ease off hard efforts',
+  Indoors: 'Move indoors or skip today',
 };

@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Clear Air Window",
-  description: "Pick a cricket practice time and ground through winter smog, with honest confidence for stale and distant air-quality readings.",
+  description: "Is the air safe for outdoor sport? Sports complexes across India rated on an honest PM2.5 range, near you or anywhere you pick.",
 };
 
 export default function RootLayout({
