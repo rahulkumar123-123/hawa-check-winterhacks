@@ -324,7 +324,13 @@ export function fmtIST(iso: string): string {
 
 function windowsFor(g: GroundEstimate, nowMs: number, p = PARAMS): WindowOption[] {
   const out: WindowOption[] = [];
-  const hours = g.hours.filter((h) => Date.parse(h.time) >= nowMs - HOUR && Date.parse(h.time) < nowMs + 24 * HOUR);
+  // Plan for today's practice hours, or tomorrow's once today's are over.
+  const istDay = (t: number) => Math.floor((t + IST_OFFSET_MS) / (24 * HOUR));
+  const day = istHour(nowMs) + p.windowH <= p.practiceEndHourIST ? istDay(nowMs) : istDay(nowMs) + 1;
+  const hours = g.hours.filter((h) => {
+    const t = Date.parse(h.time);
+    return t >= nowMs - HOUR && istDay(t) === day;
+  });
   for (let i = 0; i + p.windowH <= hours.length; i++) {
     const slice = hours.slice(i, i + p.windowH);
     const startMs = Date.parse(slice[0].time);

@@ -292,7 +292,9 @@ function GroundRow({
       )}
 
       <p className="mt-2 text-sm">{g.provenance}</p>
-      <p className="text-muted text-xs">{g.confidence.reason}</p>
+      {g.confidence.level !== 'High' && (
+        <p className="text-muted text-xs">Why {g.confidence.level.toLowerCase()} confidence: {g.confidence.reason}</p>
+      )}
 
       {g.evidence.length > 0 && (
         <button onClick={() => setOpen(!open)} className="text-accent mt-2 text-xs font-medium" aria-expanded={open}>
