@@ -15,6 +15,9 @@ const hourLabel = (iso: string) =>
 const stamp = (iso: string) =>
   new Date(iso).toLocaleString('en-IN', { ...IST, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
+const istDate = (iso: string) => new Date(iso).toLocaleDateString('en-CA', IST);
+const dayWord = (iso: string, nowIso: string) => (istDate(iso) === istDate(nowIso) ? 'Today' : 'Tomorrow');
+
 const ACTION_STYLE = {
   Go: 'bg-green-700 text-white',
   Caution: 'bg-amber-500 text-black',
@@ -146,8 +149,16 @@ function RecommendationCard({ data }: { data: ApiResponse }) {
       <h2 className="mt-3 text-xl leading-snug font-semibold">
         {data.suspended || !best || !g
           ? data.headline
-          : `${hourLabel(best.start)}–${hourLabel(best.end)} at ${g.ground.name}`}
+          : act === 'Indoors'
+            ? 'No safe outdoor window'
+            : `${dayWord(best.start, data.snapshotAt)} ${hourLabel(best.start)}–${hourLabel(best.end)} at ${g.ground.name}`}
       </h2>
+      {act === 'Indoors' && best && g && !data.suspended && (
+        <p className="mt-1 text-sm font-medium">
+          Least bad: {dayWord(best.start, data.snapshotAt).toLowerCase()} {hourLabel(best.start)}–{hourLabel(best.end)} at{' '}
+          {g.ground.name}
+        </p>
+      )}
       {best && g && !data.suspended && (
         <>
           <p className="mt-2 text-sm">
@@ -182,7 +193,10 @@ function DayStrip({ data }: { data: ApiResponse }) {
   if (!data.windows.length) return null;
   return (
     <section className="mt-6">
-      <h3 className="text-sm font-semibold">Practice windows today (best ground per slot, planning value)</h3>
+      <h3 className="text-sm font-semibold">
+        Practice windows {dayWord(data.windows[0].start, data.snapshotAt).toLowerCase()} (best ground per slot, planning
+        value in µg/m³)
+      </h3>
       <div className="mt-2 flex gap-1 overflow-x-auto pb-1">
         {data.windows.map((w: WindowOption) => {
           const isBest = data.best?.start === w.start;
