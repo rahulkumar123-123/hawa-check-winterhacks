@@ -119,7 +119,7 @@ describe('estimateGround', () => {
     const readings: Reading[] = [{ stationId: 's1', pm25: 40, observedAt: ago(0.3) }];
     const rec = recommend([estimateGround(near, stations, readings, forecast(0.3), NOW)], NOW, { suspended: true });
     expect(rec.best?.action).toBe('Indoors');
-    expect(rec.headline).toMatch(/suspended/);
+    expect(rec.headline).toMatch(/restricted by local order/);
   });
 });
 

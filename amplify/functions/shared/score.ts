@@ -1,4 +1,4 @@
-// Confidence-weighted comparison of practice grounds.
+// Confidence-weighted comparison of places for outdoor activity.
 //
 // Each ground starts from the hourly CAMS forecast (Open-Meteo), which gives
 // the shape of the day. Nearby stations then correct its level: each station
@@ -51,7 +51,7 @@ export const PARAMS = {
   sigmaModel: 0.5, // log-space spread of the uncorrected forecast
   lowcostQuality: 0.5,
   windowH: 2,
-  practiceStartHourIST: 6, // earliest window start
+  practiceStartHourIST: 6, // earliest window start (IST)
   practiceEndHourIST: 18, // latest window end
   tieOverlap: 0.5,
   tieMargin: 0.1, // rival's pessimistic value within 10% of the best
@@ -342,8 +342,7 @@ function windowsFor(g: GroundEstimate, nowMs: number, p = PARAMS): WindowOption[
     const est = mean('est');
     const p20 = mean('p20');
     const p80 = mean('p80');
-    // Low confidence rounds toward the worse outcome: decide on P90.
-    const decisionValue = g.confidence.level === 'Low' ? est * (p80 / est) ** (1.2816 / Z80) : p80;
+    const decisionValue = decide(est, p80, g.confidence.level);
     out.push({
       groundId: g.ground.id,
       start: new Date(startMs).toISOString(),
@@ -359,6 +358,39 @@ function windowsFor(g: GroundEstimate, nowMs: number, p = PARAMS): WindowOption[
     });
   }
   return out;
+}
+
+/** The value we act on: P80, or P90 when confidence is Low (round toward the worse outcome). */
+function decide(est: number, p80: number, level: Level): number {
+  return level === 'Low' && est > 0 ? est * (p80 / est) ** (1.2816 / Z80) : p80;
+}
+
+export interface NowStatus {
+  est: number;
+  p20: number;
+  p80: number;
+  value: number; // decision value, as for windows
+  category: Category;
+  action: Action;
+}
+
+/** Is it OK to play right now? The current and next hour, judged like a window. */
+export function nowStatus(g: GroundEstimate, now: Date): NowStatus | null {
+  const nowMs = now.getTime();
+  const slice = g.hours.filter((h) => Date.parse(h.time) + HOUR > nowMs).slice(0, 2);
+  if (!slice.length) return null;
+  const mean = (k: 'est' | 'p20' | 'p80') => slice.reduce((acc, h) => acc + h[k], 0) / slice.length;
+  const est = mean('est');
+  const p80 = mean('p80');
+  const value = decide(est, p80, g.confidence.level);
+  return {
+    est: round1(est),
+    p20: round1(mean('p20')),
+    p80: round1(p80),
+    value: round1(value),
+    category: category(value),
+    action: action(value),
+  };
 }
 
 /** Overlap of two ranges as a fraction of the narrower one. */
@@ -417,13 +449,15 @@ export function recommend(
   const suspended = !!opts.suspended;
   const bestGround = best ? byGround.get(best.groundId)!.ground : null;
   let headline: string;
-  if (suspended) headline = 'Outdoor sports suspended by order: practice indoors';
-  else if (!best) headline = 'No practice window in the next 24 hours';
+  if (suspended) headline = 'Outdoor activity restricted by local order: stay indoors';
+  else if (!best) headline = 'No outdoor window in the next 24 hours';
   else {
     const g = byGround.get(best.groundId)!;
     headline =
       `Best: ${fmtIST(best.start)}–${fmtIST(best.end)} at ${g.ground.name}` +
-      (tooCloseToCall ? ` (too close to call with ${tiedWith.map((id) => byGround.get(id)!.ground.name).join(', ')}; picked on fresher data)` : '');
+      (tooCloseToCall
+        ? ` (too close to call with ${tiedWith.length > 2 ? `${tiedWith.length} others` : tiedWith.map((id) => byGround.get(id)!.ground.name).join(', ')}; picked on fresher data)`
+        : '');
   }
   if (suspended && best) best = { ...best, action: 'Indoors' };
 
