@@ -4,8 +4,8 @@ import { defineFunction, secret } from '@aws-amplify/backend';
 export const ingest = defineFunction({
   name: 'ingest',
   entry: './handler.ts',
-  schedule: 'every 15m',
-  timeoutSeconds: 120,
+  schedule: 'every 30m',
+  timeoutSeconds: 180,
   memoryMB: 256,
   runtime: 20,
   environment: {
