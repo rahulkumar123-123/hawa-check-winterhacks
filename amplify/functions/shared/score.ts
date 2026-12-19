@@ -293,7 +293,8 @@ export interface WindowOption {
   p20: number;
   p80: number;
   decisionValue: number; // P80, or P90 when confidence is Low
-  category: Category;
+  likely: Category; // category of the central estimate
+  category: Category; // category of the decision value
   action: Action;
   naqi: number;
 }
@@ -345,6 +346,7 @@ function windowsFor(g: GroundEstimate, nowMs: number, p = PARAMS): WindowOption[
       p20: round1(p20),
       p80: round1(p80),
       decisionValue: round1(decisionValue),
+      likely: category(est),
       category: category(decisionValue),
       action: action(decisionValue),
       naqi: subIndex(est),

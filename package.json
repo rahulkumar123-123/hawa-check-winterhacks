@@ -10,6 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
+    "@aws-sdk/lib-dynamodb": "^3.1194.0",
     "aws-amplify": "^6.22.3",
     "next": "15.5.31",
     "react": "19.1.0",
@@ -20,6 +22,7 @@
     "@aws-amplify/backend-cli": "^1.10.1",
     "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4",
+    "@types/aws-lambda": "^8.10.165",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
