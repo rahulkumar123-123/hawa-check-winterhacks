@@ -1,9 +1,12 @@
-# Static preview on GitHub Pages. With no backend URL the app runs on the recorded India replay.
+# Static preview on GitHub Pages. With no backend URL the app runs on recorded data: "Live" is a
+# snapshot taken at build time (rebuilt hourly), "Smog night" the committed 19 Dec replay.
 name: Deploy to GitHub Pages
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '7 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -30,6 +33,15 @@ jobs:
           cache-dependency-path: clear-air-window/package-lock.json
       - run: npm ci
       - run: npm test
+      # Without the secret, or if OpenAQ/Open-Meteo fail, "Live" falls back to the replay.
+      - name: Take live snapshot
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          if [ -z "$OPENAQ_API_KEY" ]; then echo "OPENAQ_API_KEY secret not set, skipping"; exit 0; fi
+          npx tsx scripts/snapshot.mts fixtures/live-snapshot.json
+        env:
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
       - run: npm run build
         env:
           PAGES_BASE_PATH: /winterhacks
