@@ -6,7 +6,7 @@ Is the air safe for outdoor sport right now, at the sports complexes near you, a
 
 Built for WeMakeDevs × AWS WinterHacks (Dec 17–20, 2026), idea card *Clear Air Window*.
 
-- Live app: _TBD (Amplify Hosting URL)_
+- Live app: https://rudrakshsoni-dev.github.io/winterhacks/ (static preview on the recorded India replay; the AWS backend deploy is pending account verification)
 - Demo video: _TBD_
 
 ## The problem
