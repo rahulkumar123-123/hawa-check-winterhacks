@@ -1,19 +1,27 @@
 // Local helper: take a live all-India snapshot (stations everywhere, forecasts
 // for every grid cell with a sports complex), print how the complexes come
 // out, and optionally save it as the replay fixture.
-//   OPENAQ_API_KEY=... npx tsx scripts/snapshot.mts [out.json] [note]
-import { writeFileSync } from 'node:fs';
+//   OPENAQ_API_KEY=... [PREVIOUS_SNAPSHOT=prev.json] npx tsx scripts/snapshot.mts [out.json] [note]
+// With PREVIOUS_SNAPSHOT, its forecasts are reused while under 3 h old, as the ingest
+// function does: CAMS updates twice a day and Open-Meteo counts every location as a call.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { complexCells } from '../amplify/functions/shared/geo';
 import { buildMapResponse, buildNearResponse } from '../amplify/functions/shared/response';
-import { takeSnapshot } from '../amplify/functions/shared/sources';
+import { takeSnapshot, type Snapshot } from '../amplify/functions/shared/sources';
 
 const key = process.env.OPENAQ_API_KEY;
 if (!key) throw new Error('Set OPENAQ_API_KEY');
 
+const FORECAST_TTL_MS = 3 * 3_600_000;
+const prevPath = process.env.PREVIOUS_SNAPSHOT;
+const prev: Snapshot | undefined = prevPath && existsSync(prevPath) ? JSON.parse(readFileSync(prevPath, 'utf8')) : undefined;
+const reuse = prev?.forecastAt && Date.now() - Date.parse(prev.forecastAt) < FORECAST_TTL_MS ? prev : undefined;
+
 const t0 = Date.now();
 const cells = complexCells();
-const snap = await takeSnapshot(cells, key);
+const snap = await takeSnapshot(cells, key, reuse);
+if (reuse) console.log(`reusing forecasts from ${reuse.forecastAt}`);
 const now = new Date(snap.fetchedAt);
 const raw = JSON.stringify(snap);
 console.log(

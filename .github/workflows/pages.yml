@@ -33,15 +33,27 @@ jobs:
           cache-dependency-path: clear-air-window/package-lock.json
       - run: npm ci
       - run: npm test
-      # Without the secret, or if OpenAQ/Open-Meteo fail, "Live" falls back to the replay.
+      # The last good snapshot: its forecasts are reused while fresh, and if OpenAQ/Open-Meteo
+      # fail it is what gets deployed. With no snapshot at all, "Live" falls back to the replay.
+      - uses: actions/cache/restore@v4
+        with:
+          path: clear-air-window/fixtures/live-snapshot.json
+          key: live-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: live-snapshot-
       - name: Take live snapshot
+        id: snapshot
         continue-on-error: true
         timeout-minutes: 15
         run: |
           if [ -z "$OPENAQ_API_KEY" ]; then echo "OPENAQ_API_KEY secret not set, skipping"; exit 0; fi
-          npx tsx scripts/snapshot.mts fixtures/live-snapshot.json
+          PREVIOUS_SNAPSHOT=fixtures/live-snapshot.json npx tsx scripts/snapshot.mts fixtures/live-snapshot.json
         env:
           OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+      - if: steps.snapshot.outcome == 'success' && hashFiles('clear-air-window/fixtures/live-snapshot.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: clear-air-window/fixtures/live-snapshot.json
+          key: live-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
       - run: npm run build
         env:
           PAGES_BASE_PATH: /winterhacks
