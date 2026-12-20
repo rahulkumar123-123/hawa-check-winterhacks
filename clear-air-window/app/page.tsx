@@ -11,7 +11,7 @@ import { Wordmark } from './components/Logo';
 import MapCard from './components/MapCard';
 import SearchBox from './components/SearchBox';
 import { MascotStage, line, moodFor } from './components/Mascot';
-import { LOCAL, fetchMap, fetchNear, type Mode } from './lib/api';
+import { fetchMap, fetchNear, type Mode } from './lib/api';
 import { fetchRain, wetSoon, type SpotRain } from './lib/rain';
 
 // Leaflet needs `window`; the site is a static export, so load the map client-side only.
@@ -61,7 +61,7 @@ const median = (xs: number[]) => {
 };
 
 export default function Home() {
-  const [mode, setMode] = useState<Mode>(LOCAL ? 'replay' : 'live');
+  const [mode, setMode] = useState<Mode>('live');
   const [suspended, setSuspended] = useState(false);
   const [map, setMap] = useState<MapResponse | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
