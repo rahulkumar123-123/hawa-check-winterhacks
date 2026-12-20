@@ -1,17 +1,28 @@
-// Confidence-weighted comparison of places for outdoor activity.
+// Air at a place, and the best place and time for outdoor activity.
 //
-// Each ground starts from the hourly CAMS forecast (Open-Meteo), which gives
-// the shape of the day. Nearby stations then correct its level: each station
-// contributes the ratio "measured / forecast" at the hour it last reported,
-// weighted down by distance and by how old that report is. A ground with a
-// fresh station next door gets a narrow range; a ground with only a distant,
-// hours-old reading falls back toward the forecast with a wide range.
-// Options are ranked on the pessimistic end (P80) so a stale low number
-// cannot win on luck.
+// The value follows HazeBusters' geolocation rule (github.com/ASR222/hazebusters,
+// backend/src/air/combine.py):
+// - Measured: the nearest station within 25 km that reported less than 3 h
+//   ago gives the current value.
+// - Every other hour, at every ground, is the CAMS forecast with PM scaled
+//   x1.25, because CAMS ran ~0.8x ground stations (median 0.78 Delhi, 0.79
+//   Hyderabad, 0.81 Patna, daily PM2.5, 2023-24).
+// - Where we depart from HazeBusters (which keeps the raw forecast after a
+//   measured hour): one baseline for every ground, so a station nearby cannot
+//   make a ground look cleaner just by being there; instead a fresh station
+//   carries how far off the forecast was into the hours ahead, fading with
+//   time, and keeps its ground's range narrow while it does.
+// - AQI: CPCB-style, the larger of the PM2.5 and PM10 sub-indices.
+// - Confidence: High when the nearest station is within 25 km and falls in the
+//   same coarse band as the forecast; Medium when only one of those holds; Low
+//   when neither does, or no station has reported recently.
 //
-// The numeric parameters are engineering priors, not published constants.
+// On top of that we keep a plausible range for every hour (log-space spread
+// from the station's distance and age, or the forecast's own spread), and
+// options are ranked on the pessimistic end (P80, P90 at Low confidence) so a
+// shaky number cannot win on luck. The spreads are engineering priors.
 
-import { Action, Category, action, category, subIndex } from './naqi';
+import { Action, Category, action, aqi, category, coarseBand } from './naqi';
 
 export interface Ground {
   id: string;
@@ -31,25 +42,27 @@ export interface Station {
 
 export interface Reading {
   stationId: string;
-  pm25: number;
+  pm25?: number;
+  pm10?: number;
   observedAt: string; // ISO 8601, station's own timestamp
 }
 
 export interface ForecastPoint {
   time: string; // ISO 8601 start of hour, UTC
-  pm25: number;
+  pm25?: number;
+  pm10?: number;
 }
 
 export const PARAMS = {
-  lengthKm: 3, // L: distance decay
-  ageH: 3, // T: report-age decay
-  shrink: 0.3, // k: pull toward the raw forecast when evidence is thin
-  maxAgeH: 6, // older readings are shown but not used
-  maxDistKm: 25,
-  ratioMin: 0.33,
-  ratioMax: 3,
-  sigmaModel: 0.5, // log-space spread of the uncorrected forecast
-  lowcostQuality: 0.5,
+  maxStationKm: 25, // a station further away never gives the value
+  maxStationAgeH: 3, // nor one whose last report is this old
+  camsCorrection: 1.25, // CAMS PM scale, for every hour a station doesn't set
+  stationMemoryH: 8, // a station's departure from the forecast fades with this e-folding time
+  maxDeparture: 3, // and is capped at this factor either way
+  maxAgeH: 6, // older readings are shown but not used, not even to cross-check
+  crossCheckKm: 100, // how far to look for a station to cross-check the forecast
+  sigmaModel: 0.5, // log-space spread of the forecast
+  sigmaLowcost: 0.2, // extra spread for a low-cost sensor's reading
   windowH: 2,
   practiceStartHourIST: 6, // earliest window start (IST)
   practiceEndHourIST: 18, // latest window end
@@ -59,9 +72,11 @@ export const PARAMS = {
 
 export type Freshness = 'Live' | 'Recent' | 'Stale' | 'Old';
 export type Level = 'High' | 'Medium' | 'Low';
+export type Source = 'measured' | 'modelled';
 
 const HOUR = 3600_000;
 const Z80 = 0.8416;
+const Z90 = 1.2816;
 const IST_OFFSET_MS = 5.5 * HOUR;
 
 export function haversineKm(aLat: number, aLon: number, bLat: number, bLon: number): number {
@@ -79,14 +94,14 @@ export function freshness(ageH: number): Freshness {
   return 'Old';
 }
 
-/** Log-space uncertainty from how far the evidence is from the ground. */
+/** Log-space uncertainty from how far the station is from the place. */
 const sigmaDist = (km: number) => Math.min(0.5, 0.1 + 0.045 * km);
-/** Log-space uncertainty from how old the evidence is. */
+/** Log-space uncertainty from how old the station's report is. */
 const sigmaAge = (h: number) => Math.min(0.4, 0.05 * h);
 /** Extra uncertainty for hours further ahead of now. */
 const sigmaLead = (h: number) => Math.min(0.25, 0.02 * Math.max(0, h));
 
-function forecastAt(forecast: ForecastPoint[], t: number): number | undefined {
+function forecastAt(forecast: ForecastPoint[], t: number): ForecastPoint | undefined {
   let best: ForecastPoint | undefined;
   let bestGap = Infinity;
   for (const f of forecast) {
@@ -96,7 +111,22 @@ function forecastAt(forecast: ForecastPoint[], t: number): number | undefined {
       best = f;
     }
   }
-  return best && bestGap <= 1.5 * HOUR ? best.pm25 : undefined;
+  return best && bestGap <= 1.5 * HOUR ? best : undefined;
+}
+
+const scaled = (x: number | undefined, k: number) => (x === undefined ? undefined : x * k);
+
+/**
+ * How far off the corrected forecast was when the station reported, as a log ratio for each
+ * pollutant (capped). A pollutant the station doesn't report borrows the other's; none, no change.
+ */
+function departure(ev: Evidence, f: ForecastPoint | undefined, scale: number, p = PARAMS): { pm25: number; pm10: number } {
+  const lim = Math.log(p.maxDeparture);
+  const ratio = (obs?: number, fc?: number) =>
+    obs !== undefined && fc !== undefined && obs > 0 && fc > 0 ? Math.max(-lim, Math.min(lim, Math.log(obs / (fc * scale)))) : undefined;
+  const a = ratio(ev.pm25, f?.pm25);
+  const b = ratio(ev.pm10, f?.pm10);
+  return { pm25: a ?? b ?? 0, pm10: b ?? a ?? 0 };
 }
 
 export interface Evidence {
@@ -106,46 +136,42 @@ export interface Evidence {
   distanceKm: number;
   ageH: number;
   freshness: Freshness;
-  pm25: number;
+  pm25?: number;
+  pm10?: number;
+  aqi: number;
   observedAt: string;
-  used: boolean;
-  reason?: string;
-  ratio?: number;
-  weight?: number;
-}
-
-export interface ConfidenceFactor {
-  factor: 'distance' | 'age' | 'sensor' | 'agreement' | 'evidence';
-  level: Level;
-  detail: string;
+  used: boolean; // this reading is the current value
+  reason?: string; // why it isn't
 }
 
 export interface Confidence {
   level: Level;
   reason: string;
-  factors: ConfidenceFactor[];
 }
 
 export interface HourEstimate {
   time: string;
-  model: number;
-  est: number;
+  model?: number; // raw CAMS, as AQI
+  pm25?: number; // estimate, µg/m³
+  pm10?: number;
+  measured: boolean; // the station's reading, not the forecast
+  est: number; // AQI
   p20: number;
   p80: number;
+  p90: number;
   category: Category;
 }
 
 export interface GroundEstimate {
   ground: Ground;
-  logRatio: number;
-  sigma: number; // log-space, before lead time
+  source: Source;
+  scale: number; // applied to CAMS PM for the hours a station doesn't set
+  sigma: number; // log-space spread of the current value
   evidence: Evidence[];
   confidence: Confidence;
   provenance: string;
   hours: HourEstimate[];
 }
-
-const LEVEL_RANK: Record<Level, number> = { High: 0, Medium: 1, Low: 2 };
 
 function fmtAge(h: number): string {
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min ago`;
@@ -166,15 +192,20 @@ export function estimateGround(
 ): GroundEstimate {
   const nowMs = now.getTime();
   const byId = new Map(stations.map((s) => [s.id, s]));
-  const evidence: Evidence[] = [];
-
+  const latest = new Map<string, Reading>();
   for (const r of readings) {
+    const prev = latest.get(r.stationId);
+    if (!prev || r.observedAt > prev.observedAt) latest.set(r.stationId, r);
+  }
+
+  const all: Evidence[] = [];
+  for (const r of latest.values()) {
     const s = byId.get(r.stationId);
-    if (!s || !(r.pm25 >= 0)) continue;
+    const value = aqi(r.pm25, r.pm10);
+    if (!s || value === undefined) continue;
     const distanceKm = haversineKm(ground.lat, ground.lon, s.lat, s.lon);
-    if (distanceKm > p.maxDistKm) continue;
-    const t = Date.parse(r.observedAt);
-    const ageH = Math.max(0, (nowMs - t) / HOUR);
+    if (distanceKm > p.crossCheckKm) continue;
+    const ageH = Math.max(0, (nowMs - Date.parse(r.observedAt)) / HOUR);
     const ev: Evidence = {
       stationId: s.id,
       name: s.name,
@@ -183,120 +214,120 @@ export function estimateGround(
       ageH,
       freshness: freshness(ageH),
       pm25: r.pm25,
+      pm10: r.pm10,
+      aqi: round1(value),
       observedAt: r.observedAt,
       used: false,
     };
-    const model = forecastAt(forecast, t);
     if (ageH > p.maxAgeH) ev.reason = `older than ${p.maxAgeH} h`;
-    else if (model === undefined || model <= 0) ev.reason = 'no forecast for that hour';
-    else {
-      const ratio = Math.min(p.ratioMax, Math.max(p.ratioMin, r.pm25 / model));
-      const q = s.kind === 'reference' ? 1 : p.lowcostQuality;
-      ev.used = true;
-      ev.ratio = ratio;
-      ev.weight = q * Math.exp(-distanceKm / p.lengthKm) * Math.exp(-ageH / p.ageH);
-    }
-    evidence.push(ev);
+    else if (distanceKm > p.maxStationKm) ev.reason = `more than ${p.maxStationKm} km away`;
+    else if (ageH >= p.maxStationAgeH) ev.reason = `older than ${p.maxStationAgeH} h`;
+    all.push(ev);
   }
-  evidence.sort((a, b) => (b.weight ?? -1) - (a.weight ?? -1) || a.distanceKm - b.distanceKm);
+  all.sort((a, b) => a.distanceKm - b.distanceKm);
 
-  const used = evidence.filter((e) => e.used);
-  const W = used.reduce((acc, e) => acc + e.weight!, 0);
-  const logRatio = W > 0 ? used.reduce((acc, e) => acc + e.weight! * Math.log(e.ratio!), 0) / (p.shrink + W) : 0;
+  // The value: the nearest station close and fresh enough. The cross-check:
+  // that station, else the nearest one that reported recently at any distance.
+  const station = all.find((e) => !e.reason);
+  const check = station ?? all.find((e) => e.ageH <= p.maxAgeH);
+  if (station) {
+    station.used = true;
+    for (const e of all) if (!e.reason && !e.used) e.reason = 'a nearer station is used';
+  }
+  const source: Source = station ? 'measured' : 'modelled';
+  const scale = p.camsCorrection;
 
-  // Uncertainty: blend the evidence's own uncertainty with the raw model's,
-  // in proportion to how much evidence there is.
-  let sigma = p.sigmaModel;
-  let spread = 0;
-  let effectiveN = 0;
-  if (W > 0) {
-    const meanLog = used.reduce((acc, e) => acc + e.weight! * Math.log(e.ratio!), 0) / W;
-    spread = Math.sqrt(used.reduce((acc, e) => acc + e.weight! * (Math.log(e.ratio!) - meanLog) ** 2, 0) / W);
-    effectiveN = W ** 2 / used.reduce((acc, e) => acc + e.weight! ** 2, 0);
-    const evVar =
-      used.reduce((acc, e) => acc + e.weight! * (sigmaDist(e.distanceKm) ** 2 + sigmaAge(e.ageH) ** 2), 0) / W +
-      spread ** 2;
-    const f = W / (p.shrink + W);
-    sigma = Math.sqrt(f * evVar + (1 - f) * p.sigmaModel ** 2);
+  const camsAt = (t: number) => {
+    const f = forecastAt(forecast, t);
+    return f && aqi(scaled(f.pm25, scale), scaled(f.pm10, scale));
+  };
+  const confidence = rateConfidence(check, check && camsAt(Date.parse(check.observedAt)), p);
+
+  const nearest = all[0];
+  let provenance: string;
+  if (station) {
+    provenance = `${station.kind === 'reference' ? 'Station' : 'Low-cost sensor'} ${station.name}, ${fmtKm(station.distanceKm)} away, ${fmtAge(station.ageH)}`;
+  } else {
+    const why = !nearest
+      ? `no station reporting within ${p.crossCheckKm} km`
+      : nearest.distanceKm > p.maxStationKm
+        ? `no station within ${p.maxStationKm} km; the nearest, ${nearest.name}, is ${fmtKm(nearest.distanceKm)} away`
+        : `the nearest station, ${nearest.name} (${fmtKm(nearest.distanceKm)}), last reported ${fmtAge(nearest.ageH)}`;
+    provenance = `Forecast only (CAMS ×${p.camsCorrection}): ${why}`;
   }
 
-  const confidence = rateConfidence(used[0], spread, effectiveN);
-  const provenance = used[0]
-    ? `${used[0].kind === 'reference' ? 'Station' : 'Low-cost sensor'} ${used[0].name}, ${fmtKm(used[0].distanceKm)} away, ${fmtAge(used[0].ageH)}` +
-      (used.length > 1 ? ` (+${used.length - 1} more)` : '')
-    : evidence[0]
-      ? `Forecast only: nearest report (${evidence[0].name}, ${fmtKm(evidence[0].distanceKm)}) is ${fmtAge(evidence[0].ageH)}, too old to use`
-      : `Forecast only: no station within ${p.maxDistKm} km`;
+  // Show the stations that could give the value, or failing that the cross-check.
+  const evidence = all.filter((e) => e.distanceKm <= p.maxStationKm);
+  if (!evidence.length && check) evidence.push(check);
 
-  const hours: HourEstimate[] = forecast
-    .filter((f) => Date.parse(f.time) >= nowMs - HOUR)
-    .map((f) => {
-      const lead = (Date.parse(f.time) - nowMs) / HOUR;
-      const s = Math.sqrt(sigma ** 2 + sigmaLead(lead) ** 2);
-      const est = f.pm25 * Math.exp(logRatio);
-      return {
-        time: f.time,
-        model: round1(f.pm25),
-        est: round1(est),
-        p20: round1(est * Math.exp(-Z80 * s)),
-        p80: round1(est * Math.exp(Z80 * s)),
-        category: category(est),
-      };
-    });
+  /** The station's spread, `lead` hours after its report. */
+  const stationSigmaAt = (lead: number) =>
+    Math.sqrt(
+      sigmaDist(station!.distanceKm) ** 2 + sigmaAge(station!.ageH + lead) ** 2 + (station!.kind === 'lowcost' ? p.sigmaLowcost ** 2 : 0),
+    );
+  const stationSigma = station && stationSigmaAt(0);
+  const off = station && departure(station, forecastAt(forecast, Date.parse(station.observedAt)), scale, p);
 
-  return { ground, logRatio, sigma, evidence, confidence, provenance, hours };
-}
-
-function rateConfidence(best: Evidence | undefined, spread: number, effectiveN: number): Confidence {
-  if (!best) {
-    const factors: ConfidenceFactor[] = [
-      { factor: 'evidence', level: 'Low', detail: 'no usable station report; forecast only' },
-    ];
-    return { level: 'Low', reason: 'No recent station nearby; using the regional forecast', factors };
-  }
-  const d = best.distanceKm;
-  const a = best.ageH;
-  const factors: ConfidenceFactor[] = [
-    {
-      factor: 'distance',
-      level: d < 1.5 ? 'High' : d <= 5 ? 'Medium' : 'Low',
-      detail: `nearest usable station is ${fmtKm(d)} away`,
-    },
-    {
-      factor: 'age',
-      level: a <= 1 ? 'High' : a <= 3 ? 'Medium' : 'Low',
-      detail: `its last report was ${fmtAge(a)}`,
-    },
-    {
-      factor: 'sensor',
-      level: best.kind === 'reference' ? 'High' : 'Medium',
-      detail: best.kind === 'reference' ? 'reference-grade monitor' : 'low-cost sensor',
-    },
-  ];
-  if (effectiveN >= 1.5) {
-    factors.push({
-      factor: 'agreement',
-      level: spread < 0.15 ? 'High' : spread < 0.35 ? 'Medium' : 'Low',
-      detail: `nearby stations ${spread < 0.15 ? 'agree' : 'disagree'} (±${Math.round(spread * 100)}%)`,
+  const hours: HourEstimate[] = [];
+  for (const f of forecast) {
+    const t = Date.parse(f.time);
+    if (t < nowMs - HOUR) continue;
+    const measured = !!station && t <= nowMs && nowMs < t + HOUR;
+    // how much the station still counts at this hour: 1 when it reported, fading to 0
+    const lead = station ? Math.max(0, (t - Date.parse(station.observedAt)) / HOUR) : 0;
+    const w = off ? Math.exp(-lead / p.stationMemoryH) : 0;
+    const pm25 = measured ? station!.pm25 : scaled(f.pm25, scale * Math.exp(w * (off?.pm25 ?? 0)));
+    const pm10 = measured ? station!.pm10 : scaled(f.pm10, scale * Math.exp(w * (off?.pm10 ?? 0)));
+    const est = aqi(pm25, pm10);
+    if (est === undefined) continue;
+    // the spread blends from the station's toward the forecast's as the station's weight fades
+    const model2 = p.sigmaModel ** 2 + sigmaLead((t - nowMs) / HOUR) ** 2;
+    const s = measured ? stationSigma! : station ? Math.sqrt(w * stationSigmaAt(lead) ** 2 + (1 - w) * model2) : Math.sqrt(model2);
+    const at = (z: number) => aqi(scaled(pm25, Math.exp(z * s)), scaled(pm10, Math.exp(z * s)))!;
+    const model = aqi(f.pm25, f.pm10);
+    hours.push({
+      time: f.time,
+      model: model === undefined ? undefined : round1(model),
+      pm25: pm25 === undefined ? undefined : round1(pm25),
+      pm10: pm10 === undefined ? undefined : round1(pm10),
+      measured,
+      est: round1(est),
+      p20: round1(at(-Z80)),
+      p80: round1(at(Z80)),
+      p90: round1(at(Z90)),
+      category: category(est),
     });
   }
-  const worst = factors.reduce((w, f) => (LEVEL_RANK[f.level] > LEVEL_RANK[w.level] ? f : w));
-  const reason = worst.level === 'High' ? `Station ${fmtKm(d)} away, ${fmtAge(a)}` : capitalize(worst.detail);
-  return { level: worst.level, reason, factors };
+
+  return { ground, source, scale, sigma: stationSigma ?? p.sigmaModel, evidence, confidence, provenance, hours };
 }
+
+/** HazeBusters' rule: is the nearest station close, and does it fall in the forecast's coarse band? */
+function rateConfidence(check: Evidence | undefined, cams: number | undefined, p = PARAMS): Confidence {
+  if (!check) return { level: 'Low', reason: 'No recent station nearby; CAMS forecast only (~45 km grid)' };
+  if (cams === undefined) return { level: 'Low', reason: 'No forecast to cross-check the station against' };
+  const near = check.distanceKm <= p.maxStationKm;
+  const agree = coarseBand(check.aqi) === coarseBand(cams);
+  const where = `station ${check.name} is ${fmtKm(check.distanceKm)} away`;
+  if (near && agree) return { level: 'High', reason: `Station and forecast agree on the band; ${where}` };
+  if (near) return { level: 'Medium', reason: `Station and forecast disagree on the band; ${where}` };
+  if (agree) return { level: 'Medium', reason: `Station and forecast agree on the band, but the ${where}` };
+  return { level: 'Low', reason: `Station and forecast disagree on the band, and the ${where}` };
+}
+
+const LEVEL_RANK: Record<Level, number> = { High: 0, Medium: 1, Low: 2 };
 
 export interface WindowOption {
   groundId: string;
   start: string;
   end: string;
-  est: number;
+  est: number; // AQI
   p20: number;
   p80: number;
   decisionValue: number; // P80, or P90 when confidence is Low
   likely: Category; // category of the central estimate
   category: Category; // category of the decision value
   action: Action;
-  naqi: number;
 }
 
 export interface Recommendation {
@@ -322,6 +353,13 @@ export function fmtIST(iso: string): string {
   return `${((h + 11) % 12) + 1} ${suffix}`;
 }
 
+type Ranged = Pick<HourEstimate, 'est' | 'p20' | 'p80' | 'p90'>;
+
+const meanOf = (hours: Ranged[], k: keyof Ranged) => hours.reduce((acc, h) => acc + h[k], 0) / hours.length;
+
+/** The value we act on: P80, or P90 when confidence is Low (round toward the worse outcome). */
+const decide = (hours: Ranged[], level: Level) => meanOf(hours, level === 'Low' ? 'p90' : 'p80');
+
 function windowsFor(g: GroundEstimate, nowMs: number, p = PARAMS): WindowOption[] {
   const out: WindowOption[] = [];
   // Plan for today's practice hours, or tomorrow's once today's are over.
@@ -338,35 +376,26 @@ function windowsFor(g: GroundEstimate, nowMs: number, p = PARAMS): WindowOption[
     if (endMs - startMs !== p.windowH * HOUR) continue;
     const startH = istHour(startMs);
     if (startH < p.practiceStartHourIST || startH + p.windowH > p.practiceEndHourIST) continue;
-    const mean = (k: 'est' | 'p20' | 'p80') => slice.reduce((acc, h) => acc + h[k], 0) / slice.length;
-    const est = mean('est');
-    const p20 = mean('p20');
-    const p80 = mean('p80');
-    const decisionValue = decide(est, p80, g.confidence.level);
+    const est = meanOf(slice, 'est');
+    const decisionValue = decide(slice, g.confidence.level);
     out.push({
       groundId: g.ground.id,
       start: new Date(startMs).toISOString(),
       end: new Date(endMs).toISOString(),
       est: round1(est),
-      p20: round1(p20),
-      p80: round1(p80),
+      p20: round1(meanOf(slice, 'p20')),
+      p80: round1(meanOf(slice, 'p80')),
       decisionValue: round1(decisionValue),
       likely: category(est),
       category: category(decisionValue),
       action: action(decisionValue),
-      naqi: subIndex(est),
     });
   }
   return out;
 }
 
-/** The value we act on: P80, or P90 when confidence is Low (round toward the worse outcome). */
-function decide(est: number, p80: number, level: Level): number {
-  return level === 'Low' && est > 0 ? est * (p80 / est) ** (1.2816 / Z80) : p80;
-}
-
 export interface NowStatus {
-  est: number;
+  est: number; // AQI
   p20: number;
   p80: number;
   value: number; // decision value, as for windows
@@ -379,14 +408,11 @@ export function nowStatus(g: GroundEstimate, now: Date): NowStatus | null {
   const nowMs = now.getTime();
   const slice = g.hours.filter((h) => Date.parse(h.time) + HOUR > nowMs).slice(0, 2);
   if (!slice.length) return null;
-  const mean = (k: 'est' | 'p20' | 'p80') => slice.reduce((acc, h) => acc + h[k], 0) / slice.length;
-  const est = mean('est');
-  const p80 = mean('p80');
-  const value = decide(est, p80, g.confidence.level);
+  const value = decide(slice, g.confidence.level);
   return {
-    est: round1(est),
-    p20: round1(mean('p20')),
-    p80: round1(p80),
+    est: round1(meanOf(slice, 'est')),
+    p20: round1(meanOf(slice, 'p20')),
+    p80: round1(meanOf(slice, 'p80')),
     value: round1(value),
     category: category(value),
     action: action(value),
@@ -425,12 +451,13 @@ export function recommend(
   let tiedWith: string[] = [];
 
   if (best) {
-    // Same window, other grounds: is the difference real? A rival ties when
-    // its pessimistic value is close AND the ranges mostly overlap.
+    // Same window, other grounds: is the difference real? A rival ties when the
+    // ranges mostly overlap AND either its pessimistic value is close, or its
+    // central estimate is (so the gap is only how well we know each ground's air).
     const rivals = all.filter((o) => o.start === best!.start && o.groundId !== best!.groundId);
     const tied = rivals.filter(
       (o) =>
-        o.decisionValue <= best!.decisionValue * (1 + p.tieMargin) &&
+        (o.decisionValue <= best!.decisionValue * (1 + p.tieMargin) || o.est <= best!.est * (1 + p.tieMargin)) &&
         overlapFraction([best!.p20, best!.p80], [o.p20, o.p80]) > p.tieOverlap,
     );
     if (tied.length) {
@@ -476,8 +503,4 @@ export function recommend(
 
 function round1(x: number): number {
   return Math.round(x * 10) / 10;
-}
-
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }

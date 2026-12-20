@@ -1,6 +1,6 @@
-// Fetches every live PM2.5 station in India with its latest reading (OpenAQ
-// v3) and the hourly forecast (Open-Meteo, CAMS) for each grid cell that holds
-// a sports complex, and bundles them into one snapshot.
+// Fetches every live PM2.5/PM10 station in India with its latest readings
+// (OpenAQ v3) and the hourly forecast (Open-Meteo, CAMS) for each grid cell
+// that holds a sports complex, and bundles them into one snapshot.
 
 import { cellCentre } from './geo';
 import type { ForecastPoint, Reading, Station } from './score';
@@ -9,6 +9,7 @@ import type { ForecastPoint, Reading, Station } from './score';
 export interface CompactForecast {
   start: number;
   pm25: (number | null)[];
+  pm10?: (number | null)[]; // absent in snapshots recorded before PM10 was added
 }
 
 export interface Snapshot {
@@ -22,6 +23,9 @@ export interface Snapshot {
 const OPENAQ = 'https://api.openaq.org/v3';
 const OPEN_METEO = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const PM25_PARAMETER_ID = 2;
+const PM10_PARAMETER_ID = 1;
+// Readings from a station's PM2.5 and PM10 sensors are one reading when this close in time.
+const PAIR_WITHIN_MS = 3_600_000;
 const PAGE = 1000;
 const DEAD_AFTER_MS = 2 * 86_400_000; // skip locations silent for 2+ days
 const FORECAST_CHUNK = 50;
@@ -62,7 +66,8 @@ async function getJson<T>(url: string, headers: Record<string, string> = {}): Pr
 
 export interface LocatedStation {
   station: Station;
-  pm25SensorId: number;
+  pm25SensorId?: number;
+  pm10SensorId?: number;
 }
 
 export async function indiaStations(apiKey: string): Promise<LocatedStation[]> {
@@ -70,12 +75,13 @@ export async function indiaStations(apiKey: string): Promise<LocatedStation[]> {
   const out: LocatedStation[] = [];
   for (let page = 1; ; page++) {
     const { results } = await getJson<{ results: OpenAQLocation[] }>(
-      `${OPENAQ}/locations?iso=IN&parameters_id=${PM25_PARAMETER_ID}&limit=${PAGE}&page=${page}`,
+      `${OPENAQ}/locations?iso=IN&parameters_id=${PM25_PARAMETER_ID},${PM10_PARAMETER_ID}&limit=${PAGE}&page=${page}`,
       headers,
     );
     for (const loc of results) {
-      const sensor = loc.sensors.find((s) => s.parameter.id === PM25_PARAMETER_ID);
-      if (!sensor) continue;
+      const pm25 = loc.sensors.find((s) => s.parameter.id === PM25_PARAMETER_ID);
+      const pm10 = loc.sensors.find((s) => s.parameter.id === PM10_PARAMETER_ID);
+      if (!pm25 && !pm10) continue;
       // OpenAQ keeps retired duplicates (e.g. 2018-era CPCB ids); they would only add noise.
       const last = loc.datetimeLast?.utc ? Date.parse(loc.datetimeLast.utc) : 0;
       if (Date.now() - last > DEAD_AFTER_MS) continue;
@@ -88,7 +94,8 @@ export async function indiaStations(apiKey: string): Promise<LocatedStation[]> {
           kind: loc.isMonitor ? 'reference' : 'lowcost',
           provider: loc.provider?.name,
         },
-        pm25SensorId: sensor.id,
+        pm25SensorId: pm25?.id,
+        pm10SensorId: pm10?.id,
       });
     }
     if (results.length < PAGE) return out;
@@ -96,28 +103,54 @@ export async function indiaStations(apiKey: string): Promise<LocatedStation[]> {
 }
 
 /**
- * Latest PM2.5 for the given stations. OpenAQ's per-parameter "latest"
- * endpoint ignores country filters, so we page through the whole world
- * (~22 pages) and keep India's sensors: far fewer calls than one per station.
+ * Latest value of one parameter for the given sensors, by sensor id. OpenAQ's
+ * per-parameter "latest" endpoint ignores country filters, so we page through
+ * the whole world (~22 pages for PM2.5, ~14 for PM10) and keep India's
+ * sensors: far fewer calls than one per station.
  */
-export async function indiaLatest(stations: LocatedStation[], apiKey: string): Promise<Reading[]> {
+async function latestFor(parameterId: number, sensorIds: Set<number>, apiKey: string): Promise<Map<number, OpenAQLatest>> {
   const headers = { 'X-API-Key': apiKey };
-  const bySensor = new Map(stations.map((s) => [s.pm25SensorId, s.station.id]));
-  const readings: Reading[] = [];
+  const out = new Map<number, OpenAQLatest>();
   for (let page = 1; ; page++) {
     const { results } = await getJson<{ results: OpenAQLatest[] }>(
-      `${OPENAQ}/parameters/${PM25_PARAMETER_ID}/latest?limit=${PAGE}&page=${page}`,
+      `${OPENAQ}/parameters/${parameterId}/latest?limit=${PAGE}&page=${page}`,
       headers,
     );
     for (const r of results) {
-      const stationId = bySensor.get(r.sensorsId);
       // CPCB feeds occasionally carry zero/negative or absurd sentinel values.
-      if (stationId && r.value > 0 && r.value < 1000) {
-        readings.push({ stationId, pm25: r.value, observedAt: r.datetime.utc });
-      }
+      if (sensorIds.has(r.sensorsId) && r.value > 0 && r.value < 1000) out.set(r.sensorsId, r);
     }
-    if (results.length < PAGE) return readings;
+    if (results.length < PAGE) return out;
   }
+}
+
+/**
+ * Latest PM2.5 and PM10 for the given stations, one reading per station at
+ * the newer of the two timestamps. The other pollutant joins it only if it
+ * was measured within an hour; an older value would pass as current.
+ */
+export async function indiaLatest(stations: LocatedStation[], apiKey: string): Promise<Reading[]> {
+  const ids = (k: 'pm25SensorId' | 'pm10SensorId') =>
+    new Set(stations.map((s) => s[k]).filter((id): id is number => id !== undefined));
+  // One after the other: OpenAQ allows 60 calls a minute.
+  const pm25 = await latestFor(PM25_PARAMETER_ID, ids('pm25SensorId'), apiKey);
+  const pm10 = await latestFor(PM10_PARAMETER_ID, ids('pm10SensorId'), apiKey);
+  const readings: Reading[] = [];
+  for (const s of stations) {
+    const a = s.pm25SensorId === undefined ? undefined : pm25.get(s.pm25SensorId);
+    const b = s.pm10SensorId === undefined ? undefined : pm10.get(s.pm10SensorId);
+    if (!a && !b) continue;
+    const ta = a ? Date.parse(a.datetime.utc) : -Infinity;
+    const tb = b ? Date.parse(b.datetime.utc) : -Infinity;
+    const t = Math.max(ta, tb);
+    readings.push({
+      stationId: s.station.id,
+      ...(a && t - ta <= PAIR_WITHIN_MS ? { pm25: a.value } : {}),
+      ...(b && t - tb <= PAIR_WITHIN_MS ? { pm10: b.value } : {}),
+      observedAt: new Date(t).toISOString().replace('.000Z', 'Z'),
+    });
+  }
+  return readings;
 }
 
 /** Forecasts at the centre of each grid cell, several locations per request. */
@@ -128,13 +161,14 @@ export async function cellForecasts(cellIds: string[]): Promise<Record<string, C
     const centres = chunk.map(cellCentre);
     const url =
       `${OPEN_METEO}?latitude=${centres.map((c) => c.lat).join(',')}&longitude=${centres.map((c) => c.lon).join(',')}` +
-      `&hourly=pm2_5&timezone=Asia%2FKolkata&past_days=1&forecast_days=2&timeformat=unixtime`;
-    type Loc = { hourly: { time: number[]; pm2_5: (number | null)[] } };
+      `&hourly=pm2_5,pm10&timezone=Asia%2FKolkata&past_days=1&forecast_days=2&timeformat=unixtime`;
+    type Loc = { hourly: { time: number[]; pm2_5: (number | null)[]; pm10: (number | null)[] } };
     const d = await getJson<Loc | Loc[]>(url);
     const locs = Array.isArray(d) ? d : [d];
     chunk.forEach((id, j) => {
       const h = locs[j].hourly;
-      out[id] = { start: h.time[0], pm25: h.pm2_5.map((v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : null)) };
+      const r = (vs: (number | null)[]) => vs.map((v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : null));
+      out[id] = { start: h.time[0], pm25: r(h.pm2_5), pm10: r(h.pm10) };
     });
   }
   return out;
@@ -142,9 +176,18 @@ export async function cellForecasts(cellIds: string[]): Promise<Record<string, C
 
 export function expandForecast(f: CompactForecast | undefined): ForecastPoint[] {
   if (!f) return [];
-  return f.pm25
-    .map((pm25, k) => ({ time: new Date((f.start + k * 3600) * 1000).toISOString(), pm25 }))
-    .filter((p): p is ForecastPoint => typeof p.pm25 === 'number');
+  const out: ForecastPoint[] = [];
+  for (let k = 0; k < Math.max(f.pm25.length, f.pm10?.length ?? 0); k++) {
+    const pm25 = f.pm25[k] ?? undefined;
+    const pm10 = f.pm10?.[k] ?? undefined;
+    if (pm25 === undefined && pm10 === undefined) continue;
+    out.push({
+      time: new Date((f.start + k * 3600) * 1000).toISOString(),
+      ...(pm25 === undefined ? {} : { pm25 }),
+      ...(pm10 === undefined ? {} : { pm10 }),
+    });
+  }
+  return out;
 }
 
 /**

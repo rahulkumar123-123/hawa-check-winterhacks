@@ -21,14 +21,17 @@ async function get<T>(params: Record<string, string>): Promise<T> {
 
 const flags = (q: Query) => ({ mode: q.mode, ...(q.suspended ? { suspended: '1' } : {}) });
 
-// Without a deployed API, run the same shared code on the recorded snapshot.
-// Loaded on demand so the fixture never ships in the normal bundle path.
-async function local() {
-  const [{ default: fixture }, response] = await Promise.all([
-    import('@/fixtures/india-replay.json'),
+// Without a deployed API, run the same shared code on a recorded snapshot: "live" uses
+// fixtures/live-snapshot.json when one was taken (`npx tsx scripts/snapshot.mts fixtures/live-snapshot.json`,
+// gitignored), else the smog-night replay. Loaded on demand so fixtures never ship in the normal bundle path.
+const fixture = (name: string) => import(`../../fixtures/${name}.json`).then((m) => m.default);
+
+async function local(mode: Mode) {
+  const [data, response] = await Promise.all([
+    mode === 'live' ? fixture('live-snapshot').catch(() => fixture('india-replay')) : fixture('india-replay'),
     import('@/amplify/functions/shared/response'),
   ]);
-  const snap = fixture as unknown as Snapshot & { note?: string };
+  const snap = data as Snapshot & { note?: string };
   const opts = (q: Query) => ({
     mode: q.mode,
     suspended: q.suspended,
@@ -39,12 +42,12 @@ async function local() {
 
 export async function fetchMap(q: Query): Promise<MapResponse> {
   if (API) return get({ view: 'map', ...flags(q) });
-  const { snap, response, now, opts } = await local();
+  const { snap, response, now, opts } = await local(q.mode);
   return response.buildMapResponse(snap, now, opts(q));
 }
 
 export async function fetchNear(lat: number, lon: number, q: Query): Promise<ApiResponse> {
   if (API) return get({ lat: lat.toFixed(5), lon: lon.toFixed(5), ...flags(q) });
-  const { snap, response, now, opts } = await local();
+  const { snap, response, now, opts } = await local(q.mode);
   return response.buildNearResponse(snap, lat, lon, now, opts(q));
 }

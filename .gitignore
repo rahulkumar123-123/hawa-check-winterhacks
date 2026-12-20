@@ -46,3 +46,9 @@ amplify_outputs*
 amplifyconfiguration*
 public/dev-mock.json
 out/
+
+# India boundary corrections, copied from node_modules by `npm run boundary-data`
+/public/india_boundary_corrections.pmtiles
+
+# Local "Live" data for dev without a backend (scripts/snapshot.mts)
+fixtures/live-snapshot.json

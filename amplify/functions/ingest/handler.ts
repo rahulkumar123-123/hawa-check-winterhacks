@@ -41,6 +41,7 @@ export const handler = async () => {
           PK: `STATION#${r.stationId}`,
           SK: `R#${r.observedAt}`,
           pm25: r.pm25,
+          pm10: r.pm10,
           observedAt: r.observedAt,
           ttl: nowS + 7 * DAY_S,
         },

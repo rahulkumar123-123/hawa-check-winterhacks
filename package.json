@@ -1,9 +1,12 @@
 {
-  "name": "clear-air-window",
+  "name": "hawa-check",
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "boundary-data": "cp node_modules/@india-boundary-corrector/data/india_boundary_corrections.pmtiles public/",
+    "predev": "npm run boundary-data",
     "dev": "next dev",
+    "prebuild": "npm run boundary-data",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -12,12 +15,14 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1194.0",
     "@aws-sdk/lib-dynamodb": "^3.1194.0",
+    "@india-boundary-corrector/leaflet-layer": "^0.2.2",
     "aws-amplify": "^6.22.3",
     "leaflet": "^1.9.4",
     "next": "15.5.31",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "react-leaflet": "^5.0.0"
+    "react-leaflet": "^5.0.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@aws-amplify/backend": "^1.25.1",
@@ -29,6 +34,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "aws-cdk-lib": "^2.268.0",
     "constructs": "^10.8.1",
     "esbuild": "^0.28.2",

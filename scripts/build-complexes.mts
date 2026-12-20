@@ -21,7 +21,7 @@ interface OsmElement {
 async function fetchOverpass(): Promise<{ elements: OsmElement[] }> {
   const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(QUERY)}`;
   for (let attempt = 0, wait = 10; ; attempt++, wait *= 2) {
-    const res = await fetch(url, { headers: { 'user-agent': 'clear-air-window/0.1 (hackathon)' } });
+    const res = await fetch(url, { headers: { 'user-agent': 'hawa-check/0.1 (hackathon)' } });
     if (res.ok) return res.json();
     // Overpass answers 429/502/504 when its queue is full; back off and retry.
     if (attempt >= 5) throw new Error(`Overpass ${res.status}`);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COMPLEXES, cellId, complexCells } from './geo';
+import { aqi } from './naqi';
 import { buildMapResponse, buildNearResponse } from './response';
 import { estimateGround, haversineKm, nowStatus, type Station } from './score';
 import { expandForecast, type CompactForecast, type Snapshot } from './sources';
@@ -71,7 +72,8 @@ describe('buildNearResponse', () => {
     expect(snap.forecasts[cellId(lat, lon)]).toBeUndefined();
     const own = expandForecast({ start: START, pm25: Array(72).fill(10) });
     const r = buildNearResponse(snap, lat, lon, NOW, { mode: 'live' }, own);
-    expect(r.here.hours[0].model).toBe(10);
+    expect(r.here.hours[0].model).toBeCloseTo(aqi(10)!, 1);
+    expect(r.here.hours[0].pm25).toBe(12.5); // no station: CAMS x1.25
   });
 });
 
@@ -81,6 +83,26 @@ describe('nowStatus', () => {
     const s = nowStatus(g, NOW)!;
     expect(g.confidence.level).toBe('Low');
     expect(s.value).toBeGreaterThan(s.p80);
+  });
+});
+
+describe('PM10', () => {
+  it('expands PM10 alongside PM2.5 and keeps hours that have either', () => {
+    const pts = expandForecast({ start: START, pm25: [10, null, null], pm10: [40, 50, null] });
+    expect(pts).toEqual([
+      { time: new Date(START * 1000).toISOString(), pm25: 10, pm10: 40 },
+      { time: new Date((START + 3600) * 1000).toISOString(), pm10: 50 },
+    ]);
+  });
+
+  it('decides on PM10 when it is the worse pollutant', () => {
+    const dusty: Snapshot = {
+      ...snap,
+      readings: [{ stationId: 's1', pm25: 20, pm10: 300, observedAt: new Date(NOW.getTime() - 20 * 60_000).toISOString() }],
+    };
+    const r = buildNearResponse(dusty, target.lat, target.lon, NOW, { mode: 'live' });
+    expect(r.here.hours.find((h) => h.measured)!.est).toBe(250);
+    expect(r.stations.find((s) => s.id === 's1')).toMatchObject({ pm10: 300, aqi: 250 });
   });
 });
 

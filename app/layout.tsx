@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Baloo_2, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,9 +12,25 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Display face: Baloo 2 by Ek Type, a rounded Indian typeface with Devanagari.
+const baloo = Baloo_2({
+  variable: "--font-baloo",
+  subsets: ["latin", "devanagari"],
+});
+
+const description =
+  "Khelna hai? Pehle hawa check karo. Is the air fit for outdoor sport right now? Every stadium and sports centre in India, rated on an honest PM2.5 range, near you or anywhere you pick.";
+
 export const metadata: Metadata = {
-  title: "Clear Air Window",
-  description: "Is the air safe for outdoor sport? Sports complexes across India rated on an honest PM2.5 range, near you or anywhere you pick.",
+  title: "Hawa Check · is the air fit to play?",
+  applicationName: "Hawa Check",
+  description,
+  openGraph: {
+    title: "Hawa Check",
+    description,
+    type: "website",
+    locale: "en_IN",
+  },
 };
 
 export default function RootLayout({
@@ -23,9 +39,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en-IN">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${baloo.variable} font-sans antialiased`}
       >
         {children}
       </body>
