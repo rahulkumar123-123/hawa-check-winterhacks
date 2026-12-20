@@ -39,7 +39,7 @@ function IndiaTiles() {
     const layer = L.tileLayer
       .indiaBoundaryCorrected(OSM_TILES, {
         layerConfig: 'osm-carto',
-        pmtilesUrl: '/india_boundary_corrections.pmtiles',
+        pmtilesUrl: `${process.env.NEXT_PUBLIC_BASE_PATH}/india_boundary_corrections.pmtiles`,
         crossOrigin: 'anonymous',
         attribution:
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors · Boundaries of India as per Survey of India (<a href="https://github.com/ramSeraph/india_boundary_corrector">india_boundary_corrector</a>)',
