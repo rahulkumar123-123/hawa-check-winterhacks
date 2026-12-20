@@ -4,7 +4,7 @@
 
 Built for WeMakeDevs × AWS WinterHacks (Dec 17–20, 2026), idea card *Clear Air Window*.
 
-**Live preview:** https://rudrakshsoni-dev.github.io/winterhacks/ (runs on the recorded India smog-night replay in the browser)
+**Live preview:** https://rahulkumar123-123.github.io/hawa-check-winterhacks/ (runs on the recorded India smog-night replay in the browser)
 
 - [`clear-air-window/`](clear-air-window/): the air-quality app (Next.js + AWS Amplify Gen 2). See its [README](clear-air-window/README.md) for setup instructions.
 - [`demo-video/hawa-check-demo.mp4`](demo-video/hawa-check-demo.mp4): the demo video, plus the scripts that recorded and rendered it.
