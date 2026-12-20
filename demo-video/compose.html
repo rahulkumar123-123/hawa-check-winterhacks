@@ -1,0 +1,590 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Hawa Check demo compositor</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Roboto:wght@400;500;700&family=Geist+Mono:wght@500;600&display=block" rel="stylesheet">
+<style>
+:root { --brand: #1d6fd8; --brand2: #3d8cf0; --go: #007f68; --unsafe: #6e1230; --wa: #008069; --wa2: #00a884; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+#stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: Roboto, sans-serif; background: #000; }
+.layer { position: absolute; inset: 0; overflow: hidden; }
+.cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
+
+/* ---------- chat scene ---------- */
+#chat { background: radial-gradient(1300px 900px at 30% 15%, #33423c 0%, #151c19 55%, #090c0b 100%); }
+.haze { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .5; }
+#phone { position: absolute; left: 750px; top: 100px; width: 420px; height: 880px; border-radius: 60px; background: #0d0d0d; padding: 11px;
+  box-shadow: 0 0 0 2px #3a3a3a, 0 0 0 5px #161616, 0 50px 140px rgba(0,0,0,.65); }
+#screen { position: relative; width: 100%; height: 100%; border-radius: 50px; overflow: hidden; background: #efeae2; display: flex; flex-direction: column; }
+#punch { position: absolute; top: 12px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #050505; z-index: 5; box-shadow: 0 0 0 2px #1d1d1d; }
+#sbar { height: 38px; background: var(--wa); color: #fff; font-size: 13.5px; font-weight: 500; display: flex; align-items: center; justify-content: space-between; padding: 6px 26px 0 30px; }
+#sbar .ico { display: flex; gap: 5px; align-items: center; }
+#head { height: 62px; background: var(--wa); color: #fff; display: flex; align-items: center; padding: 0 10px 0 4px; gap: 6px; }
+#head .av { width: 40px; height: 40px; border-radius: 50%; background: #dfe5e7; display: grid; place-items: center; font-size: 22px; flex: none; }
+#head .who { flex: 1; min-width: 0; line-height: 1.2; }
+#head .title { font-size: 17.5px; font-weight: 500; }
+#head .sub { font-size: 12.5px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#head .acts { display: flex; gap: 18px; align-items: center; padding-right: 2px; }
+#area { position: relative; flex: 1; overflow: hidden;
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%23d9d2c5' stroke-width='1.6' stroke-linecap='round'%3E%3Ccircle cx='20' cy='22' r='7'/%3E%3Cpath d='M58 14l8 8m0-8l-8 8'/%3E%3Cpath d='M92 20c4-6 12-6 14 0'/%3E%3Crect x='14' y='70' width='14' height='10' rx='3'/%3E%3Cpath d='M52 66q8 10 16 0'/%3E%3Ccircle cx='98' cy='78' r='4'/%3E%3Cpath d='M30 104h12M84 104l6-6 6 6'/%3E%3C/g%3E%3C/svg%3E"); }
+#list { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 8px 8px; display: flex; flex-direction: column; }
+.chip { align-self: center; background: #fff; color: #54656f; font-size: 12px; padding: 5px 12px; border-radius: 8px; margin: 10px 0 6px; box-shadow: 0 1px .5px rgba(11,20,26,.13); }
+.chip.sys { background: #ffeecd; color: #54656f; max-width: 86%; text-align: center; line-height: 1.35; }
+.mw { overflow: hidden; display: flex; flex: none; }
+.mw.in { justify-content: flex-start; padding-left: 8px; }
+.mw.out { justify-content: flex-end; padding-right: 8px; }
+.mw .pad { padding-top: 3px; padding-bottom: 1px; display: flex; max-width: 82%; }
+.mw.first .pad { padding-top: 8px; }
+.b { position: relative; padding: 6px 8px 7px 9px; border-radius: 8px; font-size: 15.5px; line-height: 21px; color: #111b21;
+  box-shadow: 0 1px .5px rgba(11,20,26,.13); transform-origin: 0 0; }
+.in .b { background: #fff; }
+.out .b { background: #d9fdd3; transform-origin: 100% 0; }
+.first.in .b { border-top-left-radius: 0; }
+.first.out .b { border-top-right-radius: 0; }
+.first.in .b::before { content: ''; position: absolute; left: -8px; top: 0; border-top: 0 solid transparent; border-right: 8px solid #fff; border-bottom: 13px solid transparent; }
+.first.out .b::before { content: ''; position: absolute; right: -8px; top: 0; border-left: 8px solid #d9fdd3; border-bottom: 13px solid transparent; }
+.name { font-size: 13px; font-weight: 500; line-height: 19px; }
+.meta { float: right; margin: 8px 0 -6px 10px; font-size: 11px; color: #667781; display: inline-flex; gap: 3px; align-items: center; }
+.big { font-size: 46px; line-height: 56px; }
+#inbar { height: 64px; display: flex; align-items: center; gap: 6px; padding: 0 8px 10px; background: #efeae2; }
+#pill { flex: 1; height: 48px; background: #fff; border-radius: 24px; display: flex; align-items: center; padding: 0 12px; gap: 10px; box-shadow: 0 1px .5px rgba(11,20,26,.13); min-width: 0; }
+#typed { flex: 1; font-size: 16.5px; color: #111b21; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#typed.ph { color: #8696a0; }
+#caret { display: inline-block; width: 2px; height: 20px; background: #00a884; vertical-align: -4px; margin-left: 1px; }
+#send { width: 48px; height: 48px; border-radius: 50%; background: var(--wa2); display: grid; place-items: center; flex: none; }
+#tint { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---------- title sting ---------- */
+#sting { background: radial-gradient(900px 600px at 50% 50%, #12305f 0%, #0b1220 55%, #05070c 100%); display: grid; place-items: center; }
+#stingIn { display: flex; flex-direction: column; align-items: center; transform-origin: 50% 50%; }
+.mark { display: flex; align-items: center; gap: 34px; }
+.mark svg { width: 150px; height: 150px; }
+.word { font-family: 'Baloo 2', sans-serif; font-weight: 800; font-size: 168px; letter-spacing: -4px; line-height: 1; padding-top: 22px; }
+.word .a { color: #fff; } .word .c { color: var(--brand2); }
+.tag { font-family: 'Baloo 2', sans-serif; font-weight: 600; font-size: 52px; color: #dbe6f5; margin-top: 18px; }
+
+/* ---------- site scene ---------- */
+#site { background: linear-gradient(160deg, #c9dce8 0%, #e2e3da 55%, #d9cdb8 100%); }
+#win { position: absolute; border-radius: 16px; overflow: hidden; background: #fff; box-shadow: 0 40px 120px rgba(20,30,40,.35), 0 0 0 1px rgba(0,0,0,.08); }
+#wbar { height: 40px; background: #e8ebe8; display: flex; align-items: center; padding: 0 16px; gap: 8px; border-bottom: 1px solid #d5d9d5; }
+#wbar i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+#url { margin: 0 auto; transform: translateX(-30px); height: 26px; padding: 0 18px; border-radius: 13px; background: #fff; display: flex; align-items: center; gap: 8px; font: 500 13.5px Roboto, sans-serif; color: #3b4440; }
+#shotWrap { position: relative; overflow: hidden; }
+#shot { display: block; width: 1920px; height: 1080px; }
+#cursor { position: absolute; left: 0; top: 0; width: 30px; height: 30px; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+.ripple { position: absolute; border-radius: 50%; border: 3px solid var(--brand); pointer-events: none; }
+#cap { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); padding: 14px 30px 12px; border-radius: 999px; background: rgba(14,18,16,.86); color: #fff;
+  font-family: 'Baloo 2', sans-serif; font-weight: 700; font-size: 38px; line-height: 1.1; white-space: nowrap; box-shadow: 0 16px 50px rgba(0,0,0,.35); backdrop-filter: blur(6px); }
+#cap b { color: #ffd23f; font-weight: 800; }
+#cap .bad { color: #ff8fa8; } #cap .warn { color: #ffc94d; } #cap .good { color: #6ee0bd; }
+
+/* ---------- end card ---------- */
+#end { background: radial-gradient(1200px 800px at 50% 40%, #f6f8f5 0%, #e4ebe6 55%, #cfd9d2 100%); display: grid; place-items: center; }
+#endIn { display: flex; flex-direction: column; align-items: center; }
+#end .word .a { color: #161a18; } #end .word .c { color: var(--brand); }
+#end .tag { color: #2b3330; }
+.chips { display: flex; gap: 16px; margin-top: 44px; }
+.chips span { font: 600 22px 'Geist Mono', monospace; letter-spacing: .5px; padding: 12px 20px; border-radius: 999px; border: 2px solid #161a18; color: #161a18; background: rgba(255,255,255,.6); }
+.aws { margin-top: 34px; font: 500 20px 'Geist Mono', monospace; color: #55605b; letter-spacing: 1.5px; text-transform: uppercase; }
+#flash { position: absolute; inset: 0; background: #fff; pointer-events: none; }
+#fade { position: absolute; inset: 0; background: #000; pointer-events: none; }
+#vig { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.75) 100%); }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- CHAT -->
+  <div class="layer" id="chat">
+    <div class="haze" id="hz1" style="width:700px;height:500px;background:#6b5b3e"></div>
+    <div class="haze" id="hz2" style="width:600px;height:600px;background:#2f5e57"></div>
+    <div class="haze" id="hz3" style="width:500px;height:400px;background:#5a4a4a"></div>
+    <div class="cam" id="chatCam">
+      <div id="phone">
+        <div id="screen">
+          <div id="punch"></div>
+          <div id="sbar"><span>1:46</span>
+            <span class="ico">
+              <svg width="16" height="12" viewBox="0 0 16 12"><path d="M1 11h2V8H1zm4 0h2V6H5zm4 0h2V3H9zm4 0h2V0h-2z" fill="#fff"/></svg>
+              <svg width="16" height="12" viewBox="0 0 16 12"><path d="M8 11.5L.5 4a10.6 10.6 0 0 1 15 0z" fill="#fff"/></svg>
+              <svg width="24" height="12" viewBox="0 0 24 12"><rect x=".5" y=".5" width="20" height="11" rx="3" fill="none" stroke="#fff"/><rect x="2" y="2" width="14" height="8" rx="1.5" fill="#fff"/><rect x="21.5" y="4" width="2" height="4" rx="1" fill="#fff"/></svg>
+            </span></div>
+          <div id="head">
+            <svg width="26" height="26" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" fill="#fff"/></svg>
+            <div class="av">🏏</div>
+            <div class="who"><div class="title">Cricket group</div><div class="sub" id="sub">Aarav, Kabir, Rohan, Ishaan, You</div></div>
+            <div class="acts">
+              <svg width="24" height="24" viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z" fill="#fff"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z" fill="#fff"/></svg>
+              <svg width="6" height="22" viewBox="0 0 6 22"><circle cx="3" cy="4" r="2.2" fill="#fff"/><circle cx="3" cy="11" r="2.2" fill="#fff"/><circle cx="3" cy="18" r="2.2" fill="#fff"/></svg>
+            </div>
+          </div>
+          <div id="area">
+            <div id="list">
+              <div class="chip">Today</div>
+              <div class="chip sys">Aarav created group "Cricket group"</div>
+              <!-- messages: data-t = appear time (s); filled by script -->
+            </div>
+          </div>
+          <div id="inbar">
+            <div id="pill">
+              <svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="none" stroke="#8696a0" stroke-width="1.8"/><circle cx="8.8" cy="10" r="1.3" fill="#8696a0"/><circle cx="15.2" cy="10" r="1.3" fill="#8696a0"/><path d="M7.8 14c1 1.8 2.5 2.7 4.2 2.7s3.2-.9 4.2-2.7" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <div id="typed" class="ph">Message</div>
+              <svg width="22" height="22" viewBox="0 0 24 24"><path d="M16.5 6.5v10.6a4.5 4.5 0 0 1-9 0V5.5a3 3 0 0 1 6 0v10.5a1.5 1.5 0 0 1-3 0V6.5" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="#8696a0" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="#8696a0" stroke-width="1.8"/></svg>
+            </div>
+            <div id="send">
+              <svg id="mic" width="22" height="22" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="#fff"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+              <svg id="plane" width="22" height="22" viewBox="0 0 24 24" style="display:none"><path d="M3 20.5V14l9-2-9-2V3.5L22 12z" fill="#fff"/></svg>
+            </div>
+          </div>
+          <div id="tint"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TITLE STING -->
+  <div class="layer" id="sting">
+    <div id="stingIn">
+      <div class="mark">
+        <svg viewBox="0 0 32 32" id="stingLogo"><rect width="32" height="32" rx="9" fill="#1d6fd8"/><path d="M5.5 11.5h11a3 3 0 1 0-3-3" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M5.5 17.5h6.5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M14.5 19.5l3.5 3.5 8-9" stroke="#ffd23f" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="word" id="stingWord"><span class="a">Hawa</span><span class="c">Check</span></div>
+      </div>
+      <div class="tag" id="stingTag">Khelna hai? Pehle hawa check karo.</div>
+    </div>
+  </div>
+
+  <!-- SITE -->
+  <div class="layer" id="site">
+    <div class="cam" id="siteCam">
+      <div id="win">
+        <div id="wbar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>
+          <div id="url"><svg width="12" height="14" viewBox="0 0 12 14"><rect x="1" y="6" width="10" height="7.5" rx="1.5" fill="#5b6661"/><path d="M3.3 6V4.3a2.7 2.7 0 0 1 5.4 0V6" stroke="#5b6661" stroke-width="1.6" fill="none"/></svg><span id="urlText"></span></div>
+        </div>
+        <div id="shotWrap">
+          <img id="shot" alt="">
+          <div id="ripples"></div>
+          <svg id="cursor" viewBox="0 0 30 30"><path d="M6 3l0 21 5.2-5 3.4 8 3.6-1.6-3.4-7.8 7.2-.2z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </div>
+      </div>
+    </div>
+    <div id="cap"></div>
+  </div>
+
+  <!-- END CARD -->
+  <div class="layer" id="end">
+    <div id="endIn">
+      <div class="mark">
+        <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#1d6fd8"/><path d="M5.5 11.5h11a3 3 0 1 0-3-3" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M5.5 17.5h6.5" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M14.5 19.5l3.5 3.5 8-9" stroke="#ffd23f" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div class="word"><span class="a">Hawa</span><span class="c">Check</span></div>
+      </div>
+      <div class="tag">Khelna hai? Pehle hawa check karo.</div>
+      <div class="chips" id="endChips"><span>2,532 grounds</span><span>Live AQI + forecast</span><span>Best 2-hour window</span></div>
+      <div class="aws" id="endAws">Built on AWS · Amplify · Lambda · DynamoDB · EventBridge</div>
+    </div>
+  </div>
+
+  <div id="vig"></div>
+  <div id="flash"></div>
+  <div id="fade"></div>
+</div>
+
+<script>
+// ======================= CONFIG =======================
+const CFG = {
+  fps: 30,
+  urlText: 'Hawa Check · is the air fit to play?', // shown in the browser bar; put the live URL here once it exists
+  shareUrl: '',                                    // appended to the shared WhatsApp message if set
+  T_DROP: 8.9,     // "Pump It" starts here (beat drop -> title sting)
+  T_SITE: 10.3,    // site scene enters
+  T_WHIP: 25.55,   // site -> chat whip
+  T_END: 31.0,     // end card
+  DURATION: 35.0,
+};
+// Site recording -> video time. Each segment maps video seconds after T_SITE to recording seconds.
+// Filled from the recording's marks in init().
+const SEGS = [
+  { r0: 0.3, speed: 1 },   // India map, cursor to "Use my location"
+  { speed: 2.5 },          // waiting for the answer, sped up
+  { speed: 1 },            // answer, scroll, best window, WhatsApp share
+];
+// Chat messages. who: null = you (outgoing).
+const PEOPLE = { Aarav: '#e26b0a', Kabir: '#7f66ff', Rohan: '#c4007a', Ishaan: '#027eb5' };
+const MSGS = [
+  { id: 'mA', t: 1.2, who: 'Aarav', text: 'Cricket khelne chale? 🏏', time: '1:46 pm', typing: [0.45, 1.2] },
+  { id: 'mB', t: 2.45, who: 'Kabir', text: 'kb?', time: '1:46 pm', typing: [1.75, 2.45] },
+  { id: 'mC', t: 4.0, who: 'Rohan', text: 'AQI bhot kharab h bhai 😷', time: '1:47 pm', typing: [2.95, 4.0] },
+  { id: 'mD', t: 5.55, who: 'Ishaan', text: '😢', big: true, time: '1:47 pm', typing: [4.8, 5.55] },
+  { id: 'mE', t: 7.55, who: null, text: 'wait', time: '1:47 pm' },
+  { id: 'mF', t: 26.75, who: null, share: true, time: '1:48 pm' },
+  { id: 'mG', t: 28.05, who: 'Aarav', text: 'Done ✅ 2 baje Eklavya Stadium 🏏🔥', time: '1:48 pm', typing: [27.3, 28.05] },
+  { id: 'mH', t: 29.25, who: 'Rohan', text: 'Ab hawa bhi saath hai 😎', time: '1:48 pm', typing: [28.6, 29.25] },
+];
+const TYPE_WAIT = { text: 'wait', t0: 6.45, step: 0.2, send: 7.55 };
+const SHARE_DRAFT = { t0: 25.95, send: 26.75 };
+// ======================================================
+
+const $ = (s) => document.querySelector(s);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const E = {
+  inOut: (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2),
+  out: (k) => 1 - Math.pow(1 - k, 3),
+  in: (k) => k * k * k,
+  back: (k) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2); },
+  lin: (k) => k,
+};
+
+let SITE, shareText;
+const W = { k: 0.84 }; // site window content scale at camera s = 1
+W.w = 1920 * W.k; W.h = 1080 * W.k; W.bar = 40;
+W.x = (1920 - W.w) / 2; W.y = (1080 - W.h - W.bar) / 2 + W.bar;
+
+// ---------- site time mapping ----------
+function buildSegs(m) {
+  SEGS[0].r1 = SEGS[1].r0 = m.click + 0.3;
+  SEGS[1].r1 = SEGS[2].r0 = m.result;
+  SEGS[2].r1 = m.end - 0.08;
+  let v = 0;
+  for (const s of SEGS) { s.v0 = v; s.v1 = v + (s.r1 - s.r0) / s.speed; v = s.v1; }
+}
+function recAt(T) {
+  const v = T - CFG.T_SITE;
+  for (const s of SEGS) if (v <= s.v1) return s.r0 + (Math.max(v, s.v0) - s.v0) * s.speed;
+  const s = SEGS[SEGS.length - 1];
+  return s.r1;
+}
+function videoAt(r) {
+  for (const s of SEGS) if (r <= s.r1) return CFG.T_SITE + s.v0 + (Math.max(r, s.r0) - s.r0) / s.speed;
+  return CFG.T_SITE + SEGS[SEGS.length - 1].v1;
+}
+
+// ---------- build chat DOM ----------
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]); }
+const TICKS = '<svg width="17" height="11" viewBox="0 0 17 11"><path d="M1 6l3 3L11 2M6.5 9L7.5 10 15 2" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function buildChat() {
+  const list = $('#list');
+  let prev;
+  for (const m of MSGS) {
+    const dir = m.who ? 'in' : 'out';
+    const first = prev === undefined || prev !== m.who;
+    prev = m.who;
+    const body = m.share ? esc(shareText) : esc(m.text);
+    const el = document.createElement('div');
+    el.className = `mw ${dir}${first ? ' first' : ''}`;
+    el.id = m.id;
+    el.innerHTML = `<div class="pad"><div class="b">${m.who && first ? `<div class="name" style="color:${PEOPLE[m.who]}">${m.who}</div>` : ''}` +
+      `<span class="${m.big ? 'big' : ''}">${body}</span>${m.share && CFG.shareUrl ? ` <span style="color:#027eb5">${esc(CFG.shareUrl)}</span>` : ''}` +
+      `<span class="meta">${m.time}${m.who ? '' : ' ' + TICKS}</span></div></div>`;
+    list.append(el);
+    m.el = el; m.b = el.querySelector('.b');
+  }
+  for (const m of MSGS) m.h = m.el.offsetHeight;
+}
+
+// layout position of an element inside a camera (ignores transforms)
+function posIn(el, root) {
+  let x = 0, y = 0, n = el;
+  while (n && n !== root) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
+  return { x: x + el.offsetWidth / 2, y: y + el.offsetHeight / 2 };
+}
+
+// ---------- camera keyframes ----------
+// focus: a point {x,y} in camera space, or a function returning one. s: scale. ease: easing INTO this key.
+function camAt(keys, t) {
+  const f = (k) => (typeof k.f === 'function' ? k.f() : k.f);
+  if (t <= keys[0].t) return { ...f(keys[0]), s: keys[0].s };
+  for (let i = 1; i < keys.length; i++) {
+    const a = keys[i - 1], b = keys[i];
+    if (t <= b.t) {
+      const e = (E[b.ease] ?? E.inOut)(prog(t, a.t, b.t));
+      const fa = f(a), fb = f(b);
+      // interpolate zoom in log space so pushes feel even
+      return { x: lerp(fa.x, fb.x, e), y: lerp(fa.y, fb.y, e), s: Math.exp(lerp(Math.log(a.s), Math.log(b.s), e)) };
+    }
+  }
+  const z = keys[keys.length - 1];
+  return { ...f(z), s: z.s };
+}
+const msgPos = (id) => () => posIn($(`#${id} .b`), $('#chatCam'));
+const PHONE = { x: 960, y: 540 };
+const CHAT_KEYS = [
+  { t: 0, f: PHONE, s: 0.86 },
+  { t: 1.1, f: PHONE, s: 1.0 },
+  { t: 2.2, f: { x: 960, y: 740 }, s: 1.4 },
+  { t: 3.9, f: { x: 960, y: 745 }, s: 1.42 },
+  { t: 4.12, f: msgPos('mC'), s: 1.75, ease: 'out' },
+  { t: 4.9, f: msgPos('mC'), s: 1.8 },
+  { t: 5.6, f: { x: 960, y: 745 }, s: 1.45 },
+  { t: 6.25, f: { x: 960, y: 760 }, s: 1.5 },
+  { t: 6.9, f: { x: 960, y: 790 }, s: 1.75 },
+  { t: 7.55, f: { x: 960, y: 790 }, s: 1.75 },
+  { t: 7.9, f: msgPos('mE'), s: 2.1, ease: 'out' },
+  { t: 8.7, f: msgPos('mE'), s: 2.6, ease: 'lin' },
+  { t: CFG.T_DROP, f: msgPos('mE'), s: 9, ease: 'in' },
+  // payoff (chat comes back from the right)
+  { t: CFG.T_WHIP, f: { x: 960, y: 640 }, s: 1.2 },
+  { t: 26.3, f: { x: 960, y: 700 }, s: 1.35 },
+  { t: 26.7, f: { x: 960, y: 880 }, s: 1.5 },
+  { t: 27.2, f: msgPos('mF'), s: 1.6 },
+  { t: 28.0, f: msgPos('mF'), s: 1.62 },
+  { t: 28.5, f: { x: 960, y: 700 }, s: 1.45 },
+  { t: 29.9, f: { x: 960, y: 690 }, s: 1.45 },
+  { t: CFG.T_END + 0.4, f: { x: 960, y: 620 }, s: 1.2 },
+];
+
+// site camera keys use RECORDING time and site content coordinates (CSS px of the 1920x1080 page)
+const B = (name, dx = 0, dy = 0) => () => { const b = SITE.boxes[name]; return { x: b.x + b.w / 2 + dx, y: b.y + b.h / 2 + dy }; };
+const FULL = { x: 960, y: 540 - 20 };
+let SITE_KEYS;
+function siteKeys() {
+  const m = SITE.rel;
+  SITE_KEYS = [
+    { t: 0.0, f: FULL, s: 0.78 },
+    { t: 0.75, f: FULL, s: 1.0, ease: 'out' },
+    { t: 1.6, f: FULL, s: 1.0 },
+    { t: m.click - 0.35, f: B('button', 0, 60), s: 2.0 },
+    { t: m.result + 0.05, f: B('button', 0, 60), s: 2.0 },
+    { t: m.result + 0.95, f: FULL, s: 1.0 },
+    { t: m.result + 1.9, f: FULL, s: 1.0 },
+    { t: m.result + 2.8, f: B('here', 0, -30), s: 2.05 },
+    { t: m.scroll + 0.1, f: B('here', 0, -30), s: 2.1 },
+    { t: m.scrolled, f: { x: 1650, y: 420 }, s: 1.55 },
+    { t: m.scrolled + 0.75, f: B('best', 0, -40), s: 2.45 },
+    { t: m.scrolled + 3.0, f: B('best', 0, -40), s: 2.5 },
+    { t: m.scrolled + 4.0, f: B('dayStrip', 0, -40), s: 1.85 },
+    { t: m.wa - 0.6, f: B('dayStrip', 0, -60), s: 1.9 },
+    { t: m.wa + 0.1, f: B('whatsapp'), s: 2.6 },
+    { t: m.end, f: B('whatsapp'), s: 3.0, ease: 'lin' },
+  ];
+  SITE.captions = [
+    { a: 0.9, b: m.click - 0.1, html: '2,532 sports grounds. One question: <b>khel sakte hain?</b>' },
+    { a: m.result + 0.9, b: m.scroll + 0.2, html: 'Right now: <span class="warn">AQI 113 · Caution</span> 😷' },
+    { a: m.scrolled + 0.7, b: m.scrolled + 3.3, html: 'Next best window: <span class="good">Today, 2–4 PM</span> ✅' },
+    { a: m.scrolled + 3.5, b: m.wa - 0.4, html: 'Best slot: <span class="good">2–4 PM · AQI 89</span> at Eklavya Stadium' },
+    { a: m.wa - 0.1, b: 18, html: 'Share with the team 📲' },
+  ];
+  SITE.fakeClicks = [...SITE.clicks.map((c) => ({ t: c.t - SITE.marks.start, x: c.x, y: c.y })),
+    { t: m.wa + 0.55, ...(() => { const b = SITE.boxes.whatsapp; return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })() }];
+}
+// keep the view inside the browser window once zoomed in
+function clampSite(c) {
+  const K = c.s * W.k, hw = 960 / K, hh = 540 / K;
+  const minX = 0, maxX = 1920, minY = -W.bar / W.k, maxY = 1080;
+  if (c.s >= 1) {
+    c.x = maxX - minX > 2 * hw ? clamp(c.x, minX + hw, maxX - hw) : (minX + maxX) / 2;
+    c.y = maxY - minY > 2 * hh ? clamp(c.y, minY + hh, maxY - hh) : (minY + maxY) / 2;
+  }
+  return c;
+}
+
+// ---------- helpers for site data ----------
+function bsearch(arr, t) { let lo = 0, hi = arr.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (arr[mid].t <= t) lo = mid; else hi = mid - 1; } return lo; }
+function cursorAt(rAbs) {
+  const c = SITE.cursor, i = bsearch(c, rAbs), a = c[i], b = c[Math.min(i + 1, c.length - 1)];
+  const k = b.t > a.t ? clamp((rAbs - a.t) / (b.t - a.t)) : 0;
+  return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) };
+}
+
+// ---------- audio cues (read by render.mjs -> audio.py) ----------
+function cues() {
+  const c = [];
+  for (const m of MSGS) c.push({ t: m.t, type: m.who ? 'pop_in' : 'pop_out' });
+  for (let i = 0; i < TYPE_WAIT.text.length; i++) c.push({ t: TYPE_WAIT.t0 + i * TYPE_WAIT.step, type: 'key' });
+  c.push({ t: MSGS.find((m) => m.id === 'mC').t + 0.02, type: 'thud' });
+  c.push({ t: TYPE_WAIT.send + 0.15, type: 'scratch' });
+  c.push({ t: CFG.T_DROP - 0.25, type: 'riser' });
+  c.push({ t: CFG.T_DROP, type: 'boom' });
+  c.push({ t: CFG.T_SITE, type: 'whoosh' });
+  for (const k of SITE.fakeClicks) c.push({ t: videoAt(k.t), type: 'click' });
+  c.push({ t: videoAt(SITE.rel.result), type: 'ding' });
+  c.push({ t: videoAt(SITE.rel.scroll), type: 'swish' });
+  c.push({ t: videoAt(SITE.rel.scrolled + 0.7), type: 'ding2' });
+  c.push({ t: CFG.T_WHIP, type: 'whoosh' });
+  c.push({ t: CFG.T_END, type: 'whoosh' });
+  c.push({ t: CFG.T_END + 0.25, type: 'boom' });
+  return c.sort((a, b) => a.t - b.t);
+}
+
+// ======================= RENDER =======================
+const lastImg = { file: null };
+async function render(t) {
+  // ---- layer visibility ----
+  const chatOn = t < CFG.T_DROP + 0.02 || (t >= CFG.T_WHIP && t < CFG.T_END + 0.7);
+  const stingOn = t >= CFG.T_DROP && t < CFG.T_SITE + 0.6;
+  const siteOn = t >= CFG.T_SITE && t < CFG.T_WHIP + 0.5;
+  const endOn = t >= CFG.T_END;
+  $('#chat').style.display = chatOn ? '' : 'none';
+  $('#sting').style.display = stingOn ? '' : 'none';
+  $('#site').style.display = siteOn ? '' : 'none';
+  $('#end').style.display = endOn ? '' : 'none';
+
+  // ---- chat ----
+  if (chatOn) {
+    for (const m of MSGS) {
+      const k = prog(t, m.t, m.t + 0.24);
+      m.el.style.height = `${m.h * E.out(k)}px`;
+      const p = E.back(prog(t, m.t, m.t + 0.3));
+      m.b.style.transform = `scale(${lerp(0.82, 1, p)})`;
+      m.b.style.opacity = String(prog(t, m.t, m.t + 0.12));
+    }
+    const typing = MSGS.find((m) => m.typing && t >= m.typing[0] && t < m.typing[1]);
+    $('#sub').textContent = typing ? `${typing.who} is typing…` : 'Aarav, Kabir, Rohan, Ishaan, You';
+    // input bar
+    let draft = '';
+    if (t >= TYPE_WAIT.t0 && t < TYPE_WAIT.send) draft = TYPE_WAIT.text.slice(0, Math.floor((t - TYPE_WAIT.t0) / TYPE_WAIT.step) + 1);
+    if (t >= SHARE_DRAFT.t0 && t < SHARE_DRAFT.send) draft = shareText;
+    const typed = $('#typed');
+    const blink = Math.floor(t * 2) % 2 === 0 || draft;
+    typed.className = draft ? '' : 'ph';
+    typed.innerHTML = draft ? `${esc(draft)}<span id="caret"></span>` : (t > 6.0 && t < TYPE_WAIT.send && blink ? '<span id="caret"></span>' : 'Message');
+    $('#mic').style.display = draft ? 'none' : '';
+    $('#plane').style.display = draft ? '' : 'none';
+    const pressK = Math.max(1 - Math.abs(t - TYPE_WAIT.send) / 0.12, 1 - Math.abs(t - SHARE_DRAFT.send) / 0.12, 0);
+    $('#send').style.transform = `scale(${1 - 0.12 * pressK})`;
+
+    // camera
+    const c = camAt(CHAT_KEYS, t);
+    // shake when the AQI message lands
+    const sk = prog(t, 4.0, 4.55), amp = t >= 4.0 && t < 4.55 ? 9 * (1 - sk) : 0;
+    const sx = amp * Math.sin(t * 95), sy = amp * Math.cos(t * 77);
+    $('#chatCam').style.transform = `translate(${960 + sx}px, ${540 + sy}px) scale(${c.s}) translate(${-c.x}px, ${-c.y}px)`;
+    // phone intro tilt
+    const ik = E.out(prog(t, 0, 1.1));
+    $('#phone').style.transform = t < 1.2 ? `perspective(1600px) rotateX(${lerp(14, 0, ik)}deg) rotateZ(${lerp(-4, 0, ik)}deg) translateY(${lerp(60, 0, ik)}px)` : '';
+    // AQI red pulse, "wait" desaturate, drop blur
+    const red = t >= 4.0 && t < 5.2 ? 0.16 * (1 - prog(t, 4.0, 5.2)) : 0;
+    $('#tint').style.background = `rgba(170, 20, 45, ${red})`;
+    const sat = t > TYPE_WAIT.send ? lerp(1, 0.35, prog(t, TYPE_WAIT.send + 0.2, CFG.T_DROP - 0.1)) : 1;
+    const blur = t < CFG.T_DROP ? 10 * E.in(prog(t, CFG.T_DROP - 0.22, CFG.T_DROP)) : 0;
+    $('#chat').style.filter = `saturate(${sat}) blur(${blur}px)`;
+    // haze drift
+    $('#hz1').style.transform = `translate(${200 + 60 * Math.sin(t * 0.4)}px, ${120 + 40 * Math.cos(t * 0.3)}px)`;
+    $('#hz2').style.transform = `translate(${1250 + 70 * Math.cos(t * 0.35)}px, ${500 + 50 * Math.sin(t * 0.45)}px)`;
+    $('#hz3').style.transform = `translate(${300 + 80 * Math.cos(t * 0.25)}px, ${700 + 40 * Math.sin(t * 0.5)}px)`;
+    // whip-in from the right for the payoff
+    const wk = t >= CFG.T_WHIP ? E.out(prog(t, CFG.T_WHIP, CFG.T_WHIP + 0.45)) : 1;
+    const wblur = t >= CFG.T_WHIP && t < CFG.T_WHIP + 0.45 ? 24 * (1 - wk) : 0;
+    $('#chat').style.transform = `translateX(${(1 - wk) * 1920}px)`;
+    if (wblur) $('#chat').style.filter = `blur(${wblur}px)`;
+    // fade into the end card
+    $('#chat').style.opacity = String(1 - prog(t, CFG.T_END, CFG.T_END + 0.5));
+  }
+
+  // ---- sting ----
+  if (stingOn) {
+    const d = t - CFG.T_DROP;
+    const lk = E.back(prog(d, 0.0, 0.4));
+    $('#stingLogo').style.transform = `scale(${lk}) rotate(${lerp(-25, 0, E.out(prog(d, 0, 0.4)))}deg)`;
+    const wk = E.out(prog(d, 0.12, 0.5));
+    $('#stingWord').style.transform = `translateX(${lerp(-60, 0, wk)}px)`;
+    $('#stingWord').style.opacity = String(wk);
+    const tk = E.out(prog(d, 0.45, 0.8));
+    $('#stingTag').style.transform = `translateY(${lerp(24, 0, tk)}px)`;
+    $('#stingTag').style.opacity = String(tk);
+    const pulse = 1 + 0.025 * Math.max(0, Math.cos((d - 0.4) * Math.PI * 2 / 0.39)) * prog(d, 0.4, 0.5);
+    const xk = E.in(prog(t, CFG.T_SITE - 0.15, CFG.T_SITE + 0.45));
+    $('#stingIn').style.transform = `scale(${pulse * lerp(1, 2.6, xk)})`;
+    $('#sting').style.opacity = String(1 - xk);
+    $('#sting').style.filter = xk > 0 ? `blur(${12 * xk}px)` : '';
+  }
+
+  // ---- site ----
+  if (siteOn) {
+    const r = recAt(t);
+    const rAbs = SITE.marks.start + r;
+    const fr = SITE.frames[bsearch(SITE.frames, rAbs)];
+    const img = $('#shot');
+    if (lastImg.file !== fr.file) {
+      img.src = `build/site/raw/${fr.file}`;
+      lastImg.file = fr.file;
+      await img.decode().catch(() => {});
+    }
+    const cur = cursorAt(rAbs);
+    $('#cursor').style.transform = `translate(${cur.x - 6}px, ${cur.y - 3}px) scale(1.05)`;
+    $('#cursor').style.opacity = String(prog(r, 0.6, 1.0));
+    // click ripples
+    const rip = $('#ripples');
+    rip.innerHTML = '';
+    for (const c of SITE.fakeClicks) {
+      const k = (r - c.t) / 0.5;
+      if (k < 0 || k > 1) continue;
+      const rad = lerp(6, 46, E.out(k));
+      const el = document.createElement('div');
+      el.className = 'ripple';
+      Object.assign(el.style, { left: `${c.x - rad}px`, top: `${c.y - rad}px`, width: `${2 * rad}px`, height: `${2 * rad}px`, opacity: String(1 - k) });
+      rip.append(el);
+    }
+    const c = clampSite(camAt(SITE_KEYS, r));
+    const X = W.x + c.x * W.k, Y = W.y + c.y * W.k;
+    $('#siteCam').style.transform = `translate(960px, 540px) scale(${c.s}) translate(${-X}px, ${-Y}px)`;
+    // entrance + whip exit
+    const ek = E.out(prog(t, CFG.T_SITE, CFG.T_SITE + 0.6));
+    const xk = E.in(prog(t, CFG.T_WHIP - 0.05, CFG.T_WHIP + 0.4));
+    $('#site').style.opacity = String(ek);
+    $('#site').style.transform = `translateX(${-xk * 1920}px)`;
+    const bl = (1 - ek) * 14 + xk * 24;
+    $('#site').style.filter = bl > 0.2 ? `blur(${bl}px)` : '';
+    // captions
+    const cap = SITE.captions.find((x) => r >= x.a - 0.05 && r <= x.b + 0.3);
+    const capEl = $('#cap');
+    if (cap) {
+      const k = Math.min(E.out(prog(r, cap.a, cap.a + 0.3)), 1 - prog(r, cap.b, cap.b + 0.25));
+      capEl.innerHTML = cap.html;
+      capEl.style.opacity = String(k);
+      capEl.style.transform = `translateX(-50%) translateY(${(1 - k) * 18}px)`;
+    } else capEl.style.opacity = '0';
+  }
+
+  // ---- end card ----
+  if (endOn) {
+    const k = E.out(prog(t, CFG.T_END, CFG.T_END + 0.6));
+    $('#end').style.opacity = String(k);
+    $('#endIn').style.transform = `scale(${lerp(0.9, 1, k) + 0.012 * (t - CFG.T_END)})`;
+    const ck = E.out(prog(t, CFG.T_END + 0.5, CFG.T_END + 1.0));
+    $('#endChips').style.opacity = String(ck);
+    $('#endChips').style.transform = `translateY(${(1 - ck) * 20}px)`;
+    $('#endAws').style.opacity = String(E.out(prog(t, CFG.T_END + 0.9, CFG.T_END + 1.4)));
+  }
+
+  // ---- global overlays ----
+  const fl = Math.max(
+    t >= CFG.T_DROP ? 1 - prog(t, CFG.T_DROP, CFG.T_DROP + 0.3) : 0,
+    t >= CFG.T_END ? 0.5 * (1 - prog(t, CFG.T_END, CFG.T_END + 0.35)) : 0,
+  );
+  $('#flash').style.opacity = String(fl);
+  const vg = t < CFG.T_DROP ? 0.35 + 0.55 * prog(t, TYPE_WAIT.send + 0.2, CFG.T_DROP) : t < CFG.T_SITE + 0.6 ? 0.4 : t >= CFG.T_WHIP && t < CFG.T_END ? 0.3 : 0;
+  $('#vig').style.opacity = String(vg);
+  $('#fade').style.opacity = String(Math.max(1 - prog(t, 0, 0.35), prog(t, CFG.DURATION - 0.6, CFG.DURATION)));
+}
+
+async function init() {
+  SITE = await (await fetch('build/site/site.json')).json();
+  SITE.rel = Object.fromEntries(Object.entries(SITE.marks).map(([k, v]) => [k, v - SITE.marks.start]));
+  buildSegs(SITE.rel);
+  shareText = SITE.shareText ?? 'Hawa Check (adults, moderate effort): Safe: Today 2pm–4pm at Eklavya Stadium (medium confidence). A full session outdoors is fine.';
+  $('#urlText').textContent = CFG.urlText;
+  const sw = $('#shotWrap');
+  sw.style.width = '1920px'; sw.style.height = '1080px';
+  const win = $('#win');
+  // window is laid out at content scale k: wrapper scaled, bar kept at stage size
+  Object.assign(win.style, { left: `${W.x}px`, top: `${W.y - W.bar}px`, width: `${W.w}px`, height: `${W.h + W.bar}px` });
+  sw.style.transform = `scale(${W.k})`; sw.style.transformOrigin = '0 0';
+  siteKeys();
+  buildChat();
+  await document.fonts.ready;
+  await Promise.all(['800 40px "Baloo 2"', '600 40px "Baloo 2"', '700 40px "Baloo 2"', '400 16px Roboto', '500 16px Roboto', '600 16px "Geist Mono"'].map((f) => document.fonts.load(f)));
+  for (const m of MSGS) m.h = m.el.offsetHeight; // re-measure with real fonts
+  window.CUES = cues();
+  window.READY = true;
+}
+window.render = render;
+init();
+</script>
+</body>
+</html>
