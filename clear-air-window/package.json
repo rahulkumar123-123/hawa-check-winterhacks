@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "boundary-data": "cp node_modules/@india-boundary-corrector/data/india_boundary_corrections.pmtiles public/",
+    "boundary-data": "mkdir -p public && cp node_modules/@india-boundary-corrector/data/india_boundary_corrections.pmtiles public/",
     "predev": "npm run boundary-data",
     "dev": "next dev",
     "prebuild": "npm run boundary-data",
